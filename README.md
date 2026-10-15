@@ -1,2 +1,48 @@
-# vol-forecasting
-Forecasting volatility across equities, bonds, gold and crypto: do machine learning models beat HAR and GARCH?
+# Forecasting Volatility Across Asset Classes
+
+Do machine learning models beat HAR and GARCH? Machine Learning course project (UGent, 2026–2027).
+
+We forecast **how much** markets move (volatility), not **where** they move. The target is the log of the average daily variance over the next 1, 5 and 22 trading days, for equities (SPY, QQQ, IWM), bonds (TLT), gold (GLD) and crypto (BTC, ETH, BNB, XRP).
+
+## Setup
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+## Pipeline
+
+```bash
+python -m src.download          # 1. raw data -> data/raw/ (once; crypto takes a while)
+python -m src.features          # 2. targets + features -> data/processed/
+python -m src.run_experiment    # 3. walk-forward for all models -> results/
+python -m pytest tests/         # smoke test on synthetic data (no download needed)
+```
+
+Run a subset: `python -m src.run_experiment --models har lgbm --horizons 1`.
+
+## Structure
+
+| Path | Contents |
+|---|---|
+| `src/config.py` | Assets, periods, horizons, paths, seed |
+| `src/download.py` | yfinance (daily OHLCV) and Binance Vision (1-min klines → daily) |
+| `src/targets.py` | Parkinson, Garman-Klass, realized variance |
+| `src/features.py` | HAR, asymmetry, volume, overnight, order flow, VIX, calendar; targets `y_1`, `y_5`, `y_22` |
+| `src/models.py` | Naive, GARCH(1,1), HAR, Lasso, Ridge, Random forest, LightGBM (one interface) |
+| `src/walkforward.py` | Expanding-window yearly folds with an h-day gap |
+| `src/metrics.py` | MSE, QLIKE, Diebold-Mariano (Newey-West) |
+| `notebooks/` | Exploration and report figures |
+| `results/` | Out-of-sample predictions and summaries |
+
+## Data sources
+
+- Yahoo Finance via [yfinance](https://github.com/ranaroussi/yfinance): daily OHLCV, 2005–2025. The download date is stored in `data/raw/traditional/DOWNLOADED_ON.txt`.
+- [Binance public data](https://github.com/binance/binance-public-data): 1-minute spot klines, 2018–2025.
+
+## Methodology notes
+
+- No shuffling: training data always precedes test data; a gap of h rows avoids target overlap.
+- Scalers and hyperparameters are fit on training data only.
+- GARCH forecasts close-to-close variance; it is mapped to the range-based target with a linear calibration fitted on training data.
