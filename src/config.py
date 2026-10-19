@@ -20,7 +20,7 @@ EQUITY_TICKERS = {
 }
 VIX_TICKER = "^VIX"  # used only as a feature
 TRAD_START = "2005-01-01"
-TRAD_END = "2025-12-31"
+TRAD_END = "2026-01-01"
 
 # Crypto (1-minute klines via Binance Vision, aggregated to daily)
 CRYPTO_SYMBOLS = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "XRPUSDT"]
