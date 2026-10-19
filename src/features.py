@@ -23,6 +23,9 @@ FEATURE_GROUPS = {
     "orderflow": ["rel_trades", "taker_buy_share"],  # crypto only
     "vix": ["log_vix"],                  # traditional only
     "calendar": ["dow"],
+    # today's variance measured by the OTHER estimators (each sees a different
+    # part of the bar); the one used as target is skipped to avoid duplicates
+    "estimators": [f"est_{name}" for name in ESTIMATORS],
 }
 
 
@@ -30,16 +33,19 @@ def _log(x):
     return np.log(x + EPS)
 
 
+def _clean(var: pd.Series) -> pd.Series:
+    """Days with variance ~0 (high == low, or a pure trend day for Rogers-Satchell)
+    give log-variance of about -28: a huge artificial outlier. Treat them as
+    missing and carry yesterday's value forward. Report the count in the paper."""
+    return var.where(var > 1e-10).ffill().clip(lower=EPS)
+
+
 def build_asset_table(df: pd.DataFrame, asset: str, asset_class: str,
                       target: str = "parkinson",
                       vix: pd.Series | None = None) -> pd.DataFrame:
     df = df.sort_index().copy()
     df = df[(df["high"] > 0) & (df["low"] > 0)]
-    var = ESTIMATORS[target](df)
-    # Days with high == low (data errors, exchange outages) give variance 0,
-    # i.e. log-variance of about -28: a huge artificial outlier. Treat them as
-    # missing and carry yesterday's value forward. Report the count in the paper.
-    var = var.where(var > 1e-10).ffill().clip(lower=EPS)
+    var = _clean(ESTIMATORS[target](df))
     ret = np.log(df["close"]).diff()
 
     out = pd.DataFrame(index=df.index)
@@ -74,9 +80,17 @@ def build_asset_table(df: pd.DataFrame, asset: str, asset_class: str,
 
     out["dow"] = df.index.dayofweek
 
-    # Targets: log of the mean daily variance over the next h days
+    # Other volatility estimators of today, as extra features
+    for name, fn in ESTIMATORS.items():
+        out[f"est_{name}"] = np.nan if name == target else _log(_clean(fn(df)))
+
+    # Targets: log of the mean daily variance over the NEXT h days (t+1 ... t+h).
+    # rolling(h).mean() at row t = mean of rows t-h+1 ... t (the past h days);
+    # shift(-h) pulls the value from row t+h up to row t, so row t gets the
+    # mean of t+1 ... t+h. This is the ONLY place where we look into the future,
+    # on purpose: it is what the model must learn to predict.
     for h in config.HORIZONS:
-        fwd = var[::-1].rolling(h).mean()[::-1].shift(-1)
+        fwd = var.rolling(h).mean().shift(-h)
         out[f"y_{h}"] = _log(fwd)
 
     return out

@@ -59,8 +59,13 @@ class HAR(_Sklearn):
         return LinearRegression()
 
 
+from .targets import ESTIMATORS
+
 ALL_FEATURES = ["har_d", "har_w", "har_m", "neg_ret", "har_d_down", "rel_volume",
-                "overnight", "rel_trades", "taker_buy_share", "log_vix", "dow"]
+                "overnight", "rel_trades", "taker_buy_share", "log_vix", "dow"] + \
+               [f"est_{name}" for name in ESTIMATORS]
+# Columns that are entirely NaN for an asset (e.g. the target's own est_ column,
+# or log_vix for crypto) are dropped automatically in _Sklearn.fit.
 
 
 class Lasso(_Sklearn):
@@ -70,7 +75,7 @@ class Lasso(_Sklearn):
     def make(self):
         # TimeSeriesSplit-style CV is done by walkforward via the inner split;
         # here a small internal CV picks alpha on the training data only.
-        return make_pipeline(StandardScaler(), LassoCV(cv=5, random_state=config.SEED))
+        return make_pipeline(StandardScaler(), LassoCV(cv=5, max_iter=20000, random_state=config.SEED))
 
 
 class Ridge(_Sklearn):
