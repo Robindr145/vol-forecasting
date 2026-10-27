@@ -79,6 +79,7 @@ def _daily_from_minutes(m: pd.DataFrame) -> pd.DataFrame:
         "low": g["low"].min(),
         "close": g["close"].last(),
         "volume": g["volume"].sum(),
+        "quote_volume": g["quote_volume"].sum(),   # volume in USDT (dollar volume)
         "n_trades": g["n_trades"].sum(),
         "taker_buy_base": g["taker_buy_base"].sum(),
         "n_minutes": g["close"].size(),

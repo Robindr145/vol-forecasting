@@ -18,7 +18,7 @@ EPS = 1e-12
 FEATURE_GROUPS = {
     "har": ["har_d", "har_w", "har_m"],
     "asym": ["neg_ret", "har_d_down"],
-    "volume": ["rel_volume"],
+    "volume": ["rel_volume", "rel_dollar_volume"],
     "overnight": ["overnight"],          # traditional only
     "orderflow": ["rel_trades", "taker_buy_share"],  # crypto only
     "vix": ["log_vix"],                  # traditional only
@@ -61,7 +61,7 @@ def build_asset_table(df: pd.DataFrame, asset: str, asset_class: str,
 
     # Asymmetry / leverage effect
     out["neg_ret"] = ret.clip(upper=0)
-    out["har_d_down"] = out["har_d"] * (ret < 0)  # yesterday's log-vol, only on down days
+    out["har_d_down"] = out["har_d"] * (ret < 0)  # today's log-vol, 0 on days the price rose
 
     # Activity
     out["rel_volume"] = _log(df["volume"] / df["volume"].rolling(20).mean())
@@ -78,7 +78,7 @@ def build_asset_table(df: pd.DataFrame, asset: str, asset_class: str,
         out["taker_buy_share"] = np.nan
         out["log_vix"] = np.log(vix.reindex(df.index).ffill()) if vix is not None else np.nan
 
-    out["dow"] = df.index.dayofweek
+    out["dow"] = df.index.day_of_week
 
     # Other volatility estimators of today, as extra features
     for name, fn in ESTIMATORS.items():

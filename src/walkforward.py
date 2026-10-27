@@ -30,14 +30,14 @@ def run_walkforward(df: pd.DataFrame, model_cls, h: int, first_test_year: int) -
     out = []
     for year in yearly_folds(df.index, first_test_year):
         test_start = pd.Timestamp(f"{year}-01-01")
-        train = df[df.index < test_start]
-        train = train.iloc[: max(len(train) - h, 0)]  # gap of h rows
+        context = df[df.index < test_start]
+        train = context[context.groupby("asset").cumcount(ascending=False) >= h]
         test = df[(df.index >= test_start) & (df.index.year == year)]
         test = test.dropna(subset=[target])
         if len(train) < 500 or test.empty:
             continue
         model = model_cls().fit(train.dropna(subset=["har_m"]), h)
-        pred = model.predict(test)
+        pred = model.predict(test, context=context)
         out.append(pd.DataFrame({
             "asset": test["asset"].to_numpy(),
             "year": year,
