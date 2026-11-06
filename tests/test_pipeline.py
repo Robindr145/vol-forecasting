@@ -31,6 +31,10 @@ def synthetic_ohlc(n=4000, seed=0):
 
 
 def test_pipeline():
+    # Small grids keep this smoke test fast; it checks that the pipeline runs,
+    # not which hyperparameters win.
+    MODELS["rf"].grid = MODELS["rf"].grid[:2]
+    MODELS["lgbm"].grid = MODELS["lgbm"].grid[:2]
     tab = build_asset_table(synthetic_ohlc(), "SYN", "equity")
     preds = []
     for name, cls in MODELS.items():

@@ -24,17 +24,17 @@ Run a subset: `python -m src.run_experiment --models har lgbm --horizons 1`.
 
 ## Structure
 
-| Path | Contents |
-|---|---|
-| `src/config.py` | Assets, periods, horizons, paths, seed |
-| `src/download.py` | yfinance (daily OHLCV) and Binance Vision (1-min klines → daily) |
-| `src/targets.py` | Parkinson, Garman-Klass, realized variance |
-| `src/features.py` | HAR, asymmetry, volume, overnight, order flow, VIX, calendar; targets `y_1`, `y_5`, `y_22` |
-| `src/models.py` | Naive, GARCH(1,1), HAR, Lasso, Ridge, Random forest, LightGBM (one interface) |
-| `src/walkforward.py` | Expanding-window yearly folds with an h-day gap |
-| `src/metrics.py` | MSE, QLIKE, Diebold-Mariano (Newey-West) |
-| `notebooks/` | Exploration and report figures |
-| `results/` | Out-of-sample predictions and summaries |
+| Path                 | Contents                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------ |
+| `src/config.py`      | Assets, periods, horizons, paths, seed                                                     |
+| `src/download.py`    | yfinance (daily OHLCV) and Binance Vision (1-min klines → daily)                           |
+| `src/targets.py`     | Parkinson, Garman-Klass, realized variance                                                 |
+| `src/features.py`    | HAR, asymmetry, volume, overnight, order flow, VIX, calendar; targets `y_1`, `y_5`, `y_22` |
+| `src/models.py`      | Naive, GARCH(1,1), HAR, Lasso, Ridge, Random forest, LightGBM (one interface)              |
+| `src/walkforward.py` | Expanding-window yearly folds with an h-day gap                                            |
+| `src/metrics.py`     | MSE, QLIKE, Diebold-Mariano (Newey-West)                                                   |
+| `notebooks/`         | Exploration and report figures                                                             |
+| `results/`           | Out-of-sample predictions and summaries                                                    |
 
 ## Data sources
 
@@ -44,5 +44,5 @@ Run a subset: `python -m src.run_experiment --models har lgbm --horizons 1`.
 ## Methodology notes
 
 - No shuffling: training data always precedes test data; a gap of h rows avoids target overlap.
-- Scalers and hyperparameters are fit on training data only.
+- Scalers and hyperparameters are fit on training data only. Lasso, Ridge, Random forest and LightGBM are tuned inside every training window with time-ordered cross-validation: the last 4 blocks of 10% of the window are validation blocks, each predicted by a model fitted on all earlier data (minus the h-day gap), and the setting with the lowest mean QLIKE is refitted on the whole window. LightGBM picks its number of boosting rounds by early stopping on QLIKE. The chosen settings are stored per fold in the `params` column of the predictions.
 - GARCH forecasts close-to-close variance; it is mapped to the range-based target with a linear calibration fitted on training data.

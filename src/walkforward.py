@@ -43,5 +43,7 @@ def run_walkforward(df: pd.DataFrame, model_cls, h: int, first_test_year: int) -
             "year": year,
             "y_true": test[target].to_numpy(),
             "y_pred": np.asarray(pred),
+            # chosen hyperparameters of this fold (empty for untuned models)
+            "params": str(getattr(model, "best_params", "")),
         }, index=test.index))
     return pd.concat(out) if out else pd.DataFrame()

@@ -35,4 +35,11 @@ HORIZONS = [1, 5, 22]
 FIRST_TEST_YEAR = {"traditional": 2013, "crypto": 2021}
 LAST_TEST_YEAR = 2025
 
+# Hyperparameter tuning, inside every training window (never the test year):
+# the last CV_SPLITS blocks of VAL_BLOCK x the window's days are validation
+# blocks, each scored with a model fitted on everything before it (minus an
+# h-day gap). The setting with the lowest mean QLIKE over the blocks wins.
+CV_SPLITS = 4
+VAL_BLOCK = 0.1
+
 SEED = 42

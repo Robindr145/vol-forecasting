@@ -9,15 +9,19 @@ Every model has:
 `context` = ALL rows before the test year (no gap). Only GARCH uses it: it needs
 the full history of past returns.
 """
+import inspect
+
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestRegressor
-from sklearn.linear_model import LassoCV, LinearRegression, RidgeCV
-from sklearn.model_selection import TimeSeriesSplit
+from sklearn.linear_model import Lasso as SkLasso
+from sklearn.linear_model import LinearRegression
+from sklearn.linear_model import Ridge as SkRidge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from . import config
+from .metrics import qlike
 
 
 class Naive:
@@ -34,13 +38,23 @@ class Naive:
 
 
 class _Sklearn:
-    """Wraps any sklearn regressor on a list of feature columns."""
-    features: list[str] = []
+    """Wraps any sklearn regressor on a list of feature columns.
 
-    def make(self):
+    A subclass with a non-empty `grid` is tuned inside every training window
+    with time-ordered cross-validation: the last `config.CV_SPLITS` blocks of the
+    window (each `config.VAL_BLOCK` of its days) are validation blocks, and each
+    block is predicted by a model fitted on all earlier rows, minus an h-day gap.
+    The grid point with the lowest mean QLIKE over the blocks is refitted on the
+    whole window. The test year is never used for this choice.
+    """
+    features: list[str] = []
+    grid: list[dict] = []
+
+    def make(self, **params):
         raise NotImplementedError
 
     def fit(self, train, h):
+        self.h = h
         self.target = f"y_{h}"
         cols = [c for c in self.features if c in train and train[c].notna().any()]
         self.cols = cols
@@ -48,8 +62,47 @@ class _Sklearn:
         # Remaining gaps in secondary features are filled with the TRAINING median;
         # the same values are reused at prediction time (never test statistics).
         self.fill = d[cols].median()
-        self.model = self.make().fit(d[cols].fillna(self.fill), d[self.target])
+        X, y = d[cols].fillna(self.fill), d[self.target].to_numpy()
+        self.best_params = self._tune(d, X, y) if self.grid else {}
+        self.model = self.make(**self.best_params).fit(X, y)
         return self
+
+    def _splits(self, d):
+        """Yield (fit rows, validation rows) as positions, oldest block first."""
+        dates = d.index.unique().sort_values()
+        n = len(dates)
+        block = max(1, int(n * config.VAL_BLOCK))
+        for k in range(config.CV_SPLITS, 0, -1):
+            start = dates[n - k * block]
+            stop = dates[n - (k - 1) * block] if k > 1 else None
+            before = np.asarray(d.index < start)
+            # Same gap as in walkforward.py: the last h rows per asset before the
+            # block have targets that overlap it, so they are not fitted on.
+            from_end = d[before].groupby("asset").cumcount(ascending=False).to_numpy()
+            fit_pos = np.flatnonzero(before)[from_end >= self.h]
+            in_block = ~before if stop is None else ~before & np.asarray(d.index < stop)
+            yield fit_pos, np.flatnonzero(in_block)
+
+    def _score(self, params, X_fit, y_fit, X_val, y_val):
+        """QLIKE of one grid point on one validation block (and nothing extra)."""
+        model = self.make(**params).fit(X_fit, y_fit)
+        return qlike(y_val, model.predict(X_val)), None
+
+    def _finish(self, params, extras):
+        """The settings for the final fit; LightGBM adds its number of rounds."""
+        return params
+
+    def _tune(self, d, X, y):
+        """Return the grid point with the lowest mean QLIKE over the validation blocks."""
+        splits = list(self._splits(d))
+        best_score, best_params, best_extras = np.inf, None, None
+        for params in self.grid:
+            results = [self._score(params, X.iloc[f], y[f], X.iloc[v], y[v]) for f, v in splits]
+            score = float(np.mean([r[0] for r in results]))
+            if score < best_score:
+                best_score, best_params, best_extras = score, params, [r[1] for r in results]
+        self.cv_qlike = best_score
+        return self._finish(best_params, best_extras)
 
     def predict(self, test, context=None):
         X = test[self.cols].fillna(self.fill)
@@ -74,50 +127,91 @@ ALL_FEATURES = ["har_d", "har_w", "har_m", "neg_ret", "har_d_down", "rel_volume"
 # or log_vix for crypto) are dropped automatically in _Sklearn.fit.
 
 
-def _time_cv():
-    """Cross-validation that respects time: each split validates on a later block."""
-    return TimeSeriesSplit(n_splits=5)
-
-
 class Lasso(_Sklearn):
+    """Linear regression on all features with an L1 penalty (sets weak weights to 0).
+    The penalty strength alpha is tuned with the same validation blocks and QLIKE
+    as the tree models, so every model is chosen by the same rule."""
     name = "lasso"
     features = ALL_FEATURES
+    grid = [{"alpha": float(a)} for a in np.logspace(-4, 0, 13)]
 
-    def make(self):
-        # A small internal time-ordered CV picks alpha on the training data only.
-        return make_pipeline(StandardScaler(),
-                             LassoCV(cv=_time_cv(), max_iter=100000, random_state=config.SEED))
+    def make(self, alpha=1e-3):
+        return make_pipeline(StandardScaler(), SkLasso(alpha=alpha, max_iter=100000))
 
 
 class Ridge(_Sklearn):
+    """Linear regression on all features with an L2 penalty (shrinks all weights)."""
     name = "ridge"
     features = ALL_FEATURES
+    grid = [{"alpha": float(a)} for a in np.logspace(-3, 4, 15)]
 
-    def make(self):
-        return make_pipeline(StandardScaler(), RidgeCV(alphas=np.logspace(-3, 3, 13), cv=_time_cv()))
+    def make(self, alpha=1.0):
+        return make_pipeline(StandardScaler(), SkRidge(alpha=alpha))
 
 
 class RandomForest(_Sklearn):
+    """Average of many decision trees, each grown on a bootstrap sample."""
     name = "rf"
     features = ALL_FEATURES
+    # Leaf size controls how much each tree may overfit; max_features how
+    # different the trees are.
+    grid = [{"min_samples_leaf": leaf, "max_features": feat}
+            for leaf in (5, 10, 20, 50, 100) for feat in (0.2, 0.33, 0.5, 0.75, 1.0)]
+    # More trees only make the average more stable; they barely change which
+    # leaf size or max_features is best. So tuning uses fewer, the final fit more.
+    TUNE_TREES, FINAL_TREES = 200, 500
 
-    def make(self):
-        return RandomForestRegressor(n_estimators=300, min_samples_leaf=20,
-                                     max_features=0.5, n_jobs=-1,
+    def make(self, n_estimators=FINAL_TREES, min_samples_leaf=20, max_features=0.5):
+        return RandomForestRegressor(n_estimators=n_estimators, min_samples_leaf=min_samples_leaf,
+                                     max_features=max_features, n_jobs=-1,
                                      random_state=config.SEED)
+
+    def _score(self, params, X_fit, y_fit, X_val, y_val):
+        model = self.make(**params, n_estimators=self.TUNE_TREES).fit(X_fit, y_fit)
+        return qlike(y_val, model.predict(X_val)), None
+
+
+def _qlike_eval(y_true, y_pred):
+    """QLIKE as a LightGBM evaluation metric (name, value, higher_is_better)."""
+    return "qlike", qlike(y_true, y_pred), False
 
 
 class LightGBM(_Sklearn):
+    """Gradient boosting: trees built one after another, each correcting the last.
+
+    The number of boosting rounds is not on the grid: on every validation block
+    the model keeps adding trees until QLIKE stops improving for 100 rounds
+    (early stopping). The final model uses the mean best number of rounds over
+    the blocks.
+    """
     name = "lgbm"
     features = ALL_FEATURES
+    grid = [{"num_leaves": leaves, "min_child_samples": child, "reg_lambda": lam}
+            for leaves in (4, 8, 16, 32) for child in (20, 50, 100) for lam in (0.0, 5.0)]
+    MAX_ROUNDS, PATIENCE = 3000, 100
 
-    def make(self):
+    def make(self, n_estimators=400, num_leaves=15, min_child_samples=30, reg_lambda=0.0):
         import lightgbm as lgb
-        return lgb.LGBMRegressor(n_estimators=400, learning_rate=0.03,
-                                 num_leaves=15, min_child_samples=30,
-                                 subsample=0.8, subsample_freq=1,
-                                 colsample_bytree=0.8, random_state=config.SEED,
-                                 verbose=-1)
+        return lgb.LGBMRegressor(n_estimators=n_estimators, learning_rate=0.03,
+                                 num_leaves=num_leaves, min_child_samples=min_child_samples,
+                                 reg_lambda=reg_lambda, subsample=0.8, subsample_freq=1,
+                                 colsample_bytree=0.8, metric="None",
+                                 random_state=config.SEED, verbose=-1)
+
+    def _score(self, params, X_fit, y_fit, X_val, y_val):
+        import lightgbm as lgb
+        model = self.make(**params, n_estimators=self.MAX_ROUNDS)
+        # LightGBM 4.7 renamed eval_set to eval_X / eval_y; support both
+        if "eval_X" in inspect.signature(model.fit).parameters:
+            val = dict(eval_X=(X_val,), eval_y=(y_val,))
+        else:
+            val = dict(eval_set=[(X_val, y_val)])
+        model.fit(X_fit, y_fit, **val, eval_metric=_qlike_eval,
+                  callbacks=[lgb.early_stopping(self.PATIENCE, verbose=False)])
+        return model.best_score_["valid_0"]["qlike"], model.best_iteration_
+
+    def _finish(self, params, extras):
+        return {**params, "n_estimators": max(1, int(round(np.mean(extras))))}
 
 
 class GARCH:
