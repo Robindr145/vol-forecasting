@@ -22,21 +22,22 @@ python -m pytest tests/         # smoke test on synthetic data (no download need
 ```
 
 Run a subset: `python -m src.run_experiment --models har lgbm --horizons 1`.
+Ablation: `python -m src.run_experiment --drop longmem --tag base` runs the ML models without a feature group (groups in `src/features.py`) and writes `predictions_<target>_base.parquet`; HAR always keeps its three features.
 
 ## Structure
 
-| Path                 | Contents                                                                                   |
-| -------------------- | ------------------------------------------------------------------------------------------ |
-| `src/config.py`      | Assets, periods, horizons, paths, seed                                                     |
-| `src/download.py`    | yfinance (daily OHLCV) and Binance Vision (1-min klines → daily)                           |
-| `src/targets.py`     | Parkinson, Garman-Klass, realized variance                                                 |
-| `src/features.py`    | HAR, asymmetry, volume, overnight, order flow, VIX, calendar; targets `y_1`, `y_5`, `y_22` |
-| `src/models.py`      | Naive, GARCH(1,1), HAR, Lasso, Ridge, Random forest, LightGBM (one interface)              |
-| `src/walkforward.py` | Expanding-window yearly folds with an h-day gap                                            |
-| `src/metrics.py`     | MSE, QLIKE, Diebold-Mariano (Newey-West)                                                   |
-| `src/analyze.py`     | Every model vs HAR per asset, asset class, test year and regime: QLIKE ratio, DM test      |
-| `notebooks/`         | Exploration and report figures                                                             |
-| `results/`           | Out-of-sample predictions and summaries                                                    |
+| Path                 | Contents                                                                                 |
+| -------------------- | ---------------------------------------------------------------------------------------- |
+| `src/config.py`      | Assets, periods, horizons, paths, seed                                                   |
+| `src/download.py`    | yfinance (daily OHLCV) and Binance Vision (1-min klines → daily)                         |
+| `src/targets.py`     | Parkinson, Garman-Klass, realized variance                                               |
+| `src/features.py`    | HAR, long memory, asymmetry, volume, overnight, order flow, VIX, calendar; targets `y_h` |
+| `src/models.py`      | Naive, GARCH(1,1), HAR, Lasso, Ridge, Random forest, LightGBM (one interface)            |
+| `src/walkforward.py` | Expanding-window yearly folds with an h-day gap                                          |
+| `src/metrics.py`     | MSE, QLIKE, Diebold-Mariano (Newey-West)                                                 |
+| `src/analyze.py`     | Every model vs HAR per asset, asset class, test year and regime: QLIKE ratio, DM test    |
+| `notebooks/`         | Exploration and report figures                                                           |
+| `results/`           | Out-of-sample predictions and summaries                                                  |
 
 ## Data sources
 
@@ -47,5 +48,6 @@ Run a subset: `python -m src.run_experiment --models har lgbm --horizons 1`.
 
 - No shuffling: training data always precedes test data; a gap of h rows avoids target overlap.
 - Scalers and hyperparameters are fit on training data only. Lasso, Ridge, Random forest and LightGBM are tuned inside every training window with time-ordered cross-validation: the last 4 blocks of 10% of the window are validation blocks, each predicted by a model fitted on all earlier data (minus the h-day gap), and the setting with the lowest mean QLIKE is refitted on the whole window. LightGBM picks its number of boosting rounds by early stopping on QLIKE. The chosen settings are stored per fold in the `params` column of the predictions.
+- Long memory: HAR stops at a 22-day average. The ML models also get 66- and 252-day averages and exponentially weighted averages over all past days (half-life 63 and 250 days), so they can see the long-run volatility level. HAR itself keeps its classic three components.
 - Regimes (RQ3): every test day is labelled calm, normal or turbulent by the tercile of HAR's own forecast for that asset, so the split uses only information known at forecast time.
 - GARCH forecasts close-to-close variance; it is mapped to the range-based target with a linear calibration fitted on training data.
