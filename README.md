@@ -17,6 +17,7 @@ pip install -r requirements.txt
 python -m src.download          # 1. raw data -> data/raw/ (once; crypto takes a while)
 python -m src.features          # 2. targets + features -> data/processed/
 python -m src.run_experiment    # 3. walk-forward for all models -> results/
+python -m src.analyze           # 4. every model vs HAR per asset and asset class: QLIKE ratio, DM test, heatmap
 python -m pytest tests/         # smoke test on synthetic data (no download needed)
 ```
 
@@ -33,6 +34,7 @@ Run a subset: `python -m src.run_experiment --models har lgbm --horizons 1`.
 | `src/models.py`      | Naive, GARCH(1,1), HAR, Lasso, Ridge, Random forest, LightGBM (one interface)              |
 | `src/walkforward.py` | Expanding-window yearly folds with an h-day gap                                            |
 | `src/metrics.py`     | MSE, QLIKE, Diebold-Mariano (Newey-West)                                                   |
+| `src/analyze.py`     | Every model vs HAR per asset and asset class: QLIKE ratio, DM test, heatmap                |
 | `notebooks/`         | Exploration and report figures                                                             |
 | `results/`           | Out-of-sample predictions and summaries                                                    |
 
