@@ -1,14 +1,16 @@
 #!/bin/bash
-#PBS -l nodes=1:ppn=16
-#PBS -l mem=32gb
-#PBS -l walltime=24:00:00
+#PBS -l nodes=1:ppn=8
+#PBS -l mem=16gb
+#PBS -l walltime=03:00:00
+# One target estimator per job: qsub -N vol_<target> -v TARGET=<target> run_target.pbs
+# A full run (7 models x 9 assets x 3 horizons) takes about 1.5 h on 8 cores.
 
 module load Python/3.11.5-GCCcore-13.2.0
 cd $PBS_O_WORKDIR
-source venv_doduo/bin/activate
+source $VSC_SCRATCH/venv_skiddo/bin/activate
 
-export OMP_NUM_THREADS=${PBS_NP:-16}
-export LOKY_MAX_CPU_COUNT=${PBS_NP:-16}
+export OMP_NUM_THREADS=${PBS_NP:-8}
+export LOKY_MAX_CPU_COUNT=${PBS_NP:-8}
 
 python -m src.run_experiment --target "$TARGET"
 

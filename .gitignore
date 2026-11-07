@@ -16,3 +16,9 @@ data/
 .vscode/
 .idea/
 results/*.parquet
+
+
+venv_*/
+vol_*.o*
+vol_*.e*
+test.pbs.*
