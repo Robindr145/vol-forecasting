@@ -1,4 +1,5 @@
-"""Compare every model with HAR, per asset, per asset class and per horizon.
+"""Compare every model with HAR, per asset, per asset class and per horizon,
+and (RQ3) per test year and per volatility regime.
 
 Usage:
     python -m src.analyze                          # every target with a predictions file
@@ -7,7 +8,10 @@ Usage:
 Reads  results/predictions_<target>.parquet       (written by run_experiment.py)
 Writes results/analysis_<target>.csv              (per asset: QLIKE, ratio to HAR, DM test)
        results/analysis_class_<target>.csv        (the same per asset class)
+       results/analysis_year_<target>.csv         (per asset class and test year)
+       results/analysis_regime_<target>.csv       (per asset class and calm/normal/turbulent days)
        results/figures/qlike_vs_har_<target>.png  (heatmap, one panel per horizon)
+       results/figures/ratio_by_year_<target>.png (ratio to HAR per test year)
 """
 import argparse
 
@@ -66,22 +70,49 @@ def compare(preds: pd.DataFrame, benchmark: str = BENCHMARK) -> pd.DataFrame:
     return _with_stars(pd.DataFrame(rows))
 
 
-def compare_classes(preds: pd.DataFrame, benchmark: str = BENCHMARK) -> pd.DataFrame:
+def compare_classes(preds: pd.DataFrame, benchmark: str = BENCHMARK, by: str | None = None) -> pd.DataFrame:
     """The same comparison per asset class (equity, bond, gold, crypto).
 
     For every test day the losses are averaged over the assets of the class, and
     the DM test runs on that daily average. Testing the class as a whole has more
     power than looking at one asset, and the assets are not treated as independent.
+
+    `by` splits each class further on a column of `preds`, e.g. "year" (the test
+    year, from walkforward.py) or "regime" (see add_regime).
     """
     preds = preds.assign(loss=qlike_losses(preds["y_true"], preds["y_pred"]),
                          asset_class=preds["asset"].map(ASSET_CLASS))
+    keys = ["asset_class", "h"] + ([by] if by else [])
     rows = []
-    for (cls, h), g in preds.groupby(["asset_class", "h"]):
+    for key, g in preds.groupby(keys, observed=True):
         losses = g.pivot_table(index=g.index, columns="model", values="loss", aggfunc="mean")
         if benchmark in losses:
-            rows += [{"asset_class": cls, "h": h, "assets": g["asset"].nunique(), **r}
-                     for r in _vs_benchmark(losses, h, benchmark)]
+            rows += [{**dict(zip(keys, key)), "assets": g["asset"].nunique(), **r}
+                     for r in _vs_benchmark(losses, h=key[1], benchmark=benchmark)]
     return _with_stars(pd.DataFrame(rows))
+
+
+REGIMES = ["calm", "normal", "turbulent"]
+
+
+def add_regime(preds: pd.DataFrame, benchmark: str = BENCHMARK) -> pd.DataFrame:
+    """Label every test day as calm, normal or turbulent (thirds per asset and horizon).
+
+    The label comes from HAR's forecast for that day, so it only uses information
+    known when the forecast is made. Splitting on the realized volatility instead
+    would favour whichever model happened to forecast high values on volatile days.
+    The thresholds are the terciles of the asset's own HAR forecasts over the whole
+    test period; they only group the evaluation, the forecasts themselves are unchanged.
+    """
+    har = preds[preds["model"] == benchmark]
+    regime = (har.groupby(["asset", "h"])["y_pred"]
+                 .transform(lambda s: pd.qcut(s, 3, labels=REGIMES).astype(str)))
+    lookup = pd.Series(regime.to_numpy(),
+                       index=pd.MultiIndex.from_arrays([har["asset"], har["h"], har.index]))
+    keys = pd.MultiIndex.from_arrays([preds["asset"], preds["h"], preds.index])
+    out = preds.assign(regime=lookup.reindex(keys).to_numpy())
+    out["regime"] = pd.Categorical(out["regime"], categories=REGIMES, ordered=True)
+    return out
 
 
 def overview(res: pd.DataFrame, benchmark: str = BENCHMARK) -> pd.DataFrame:
@@ -148,6 +179,69 @@ def heatmap(res: pd.DataFrame, path, title: str, benchmark: str = BENCHMARK) -> 
     plt.close(fig)
 
 
+def by_year_figure(res_year: pd.DataFrame, path, title: str, benchmark: str = BENCHMARK) -> None:
+    """QLIKE relative to HAR per test year: one panel per asset class (rows) and horizon (columns).
+
+    One line per model; a filled marker means the difference with HAR is significant
+    at 5% in that year (DM test), a hollow marker means it is not. Log scale, so
+    0.8 and 1.25 are equally far from 1.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    ink, muted, grid, surface = "#1f2328", "#5c6370", "#e4e3df", "#fcfcfb"
+    style = {"garch": ("#2a78d6", "o"), "lasso": ("#eb6834", "s"), "ridge": ("#1baf7a", "D"),
+             "rf": ("#eda100", "^"), "lgbm": ("#e87ba4", "v")}
+    models = [m for m in style if m in set(res_year["model"])]
+    classes = [c for c in CLASS_ORDER if c in set(res_year["asset_class"])]
+    horizons = sorted(res_year["h"].unique())
+
+    fig, axes = plt.subplots(len(classes), len(horizons), figsize=(4.2 * len(horizons), 2.4 * len(classes)),
+                             facecolor=surface, sharey=True, squeeze=False)
+    for i, cls in enumerate(classes):
+        for j, h in enumerate(horizons):
+            ax = axes[i, j]
+            sub = res_year[(res_year["asset_class"] == cls) & (res_year["h"] == h)]
+            ax.axhline(1.0, color=muted, linewidth=1)
+            for m in models:
+                s = sub[sub["model"] == m].sort_values("year")
+                color, marker = style[m]
+                ax.plot(s["year"], s["ratio"], color=color, linewidth=2, label=m)
+                signif = s["dm_p"] < 0.05
+                ax.scatter(s["year"][signif], s["ratio"][signif], color=color, marker=marker,
+                           s=40, zorder=3, edgecolors=color, linewidths=1.5)
+                ax.scatter(s["year"][~signif], s["ratio"][~signif], facecolors=surface, marker=marker,
+                           edgecolors=color, s=40, zorder=3, linewidths=1.5)
+            ax.set_yscale("log")
+            ax.set_facecolor(surface)
+            ax.grid(axis="y", color=grid, linewidth=0.8)
+            ax.set_axisbelow(True)
+            for side in ("top", "right"):
+                ax.spines[side].set_visible(False)
+            for side in ("left", "bottom"):
+                ax.spines[side].set_color(grid)
+            ax.tick_params(colors=muted, labelsize=8)
+            ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(integer=True))
+            if i == 0:
+                ax.set_title(f"h = {h}", fontsize=11, color=ink)
+            if j == 0:
+                ax.set_ylabel(cls, fontsize=10, color=ink)
+    ticks = [0.6, 0.8, 1.0, 1.25, 1.6]
+    for ax in axes.flat:
+        ax.set_yticks(ticks, [f"{t:g}" for t in ticks])
+        ax.yaxis.set_minor_locator(matplotlib.ticker.NullLocator())
+    handles = [plt.Line2D([], [], color=style[m][0], marker=style[m][1], linewidth=2, label=m) for m in models]
+    fig.legend(handles=handles, loc="upper center", ncol=len(models), frameon=False,
+               bbox_to_anchor=(0.5, 0.955), fontsize=9, labelcolor=ink)
+    fig.suptitle(title, fontsize=12, color=ink)
+    fig.text(0.5, 0.01, "Filled marker: significantly different from HAR in that year (DM test, 5%); "
+             "hollow: not significant. Log scale.", ha="center", fontsize=8, color=muted)
+    fig.tight_layout(rect=(0, 0.03, 1, 0.94))
+    fig.savefig(path, dpi=150, facecolor=surface)
+    plt.close(fig)
+
+
 def _table(sub: pd.DataFrame, index: str, order: list[str]) -> pd.DataFrame:
     """Ratio + stars as text, one row per asset (or class), one column per model."""
     models = [m for m in MODEL_ORDER if m in set(sub["model"])]
@@ -177,8 +271,34 @@ def analyze(target: str) -> None:
         print(_table(res[res["h"] == h], "asset", ASSET_ORDER).to_string())
     print("\nSignificantly better / worse than HAR at 5% (number of assets):")
     print(overview(res).to_string())
+
+    # RQ3: does the advantage of ML depend on the period or the volatility regime?
+    res_year = compare_classes(preds, by="year")
+    res_regime = compare_classes(add_regime(preds), by="regime")
+    res_year.to_csv(config.RESULTS / f"analysis_year_{target}.csv", index=False)
+    res_regime.to_csv(config.RESULTS / f"analysis_regime_{target}.csv", index=False)
+    by_year_figure(res_year, fig_dir / f"ratio_by_year_{target}.png",
+                   f"QLIKE relative to HAR per test year (below 1 = better), target = {target}")
+
+    print(f"\n--- per volatility regime (from HAR's own forecast), per asset class ---")
+    for h in sorted(res_regime["h"].unique()):
+        sub = res_regime[res_regime["h"] == h]
+        sub = sub.assign(row=sub["asset_class"].astype(str) + " / " + sub["regime"].astype(str))
+        order = [f"{c} / {r}" for c in CLASS_ORDER for r in REGIMES]
+        print(f"\nh = {h}\n{_table(sub, 'row', order).to_string()}")
+
+    print(f"\n--- per test year, per asset class: LightGBM | Ridge ---")
+    for h in sorted(res_year["h"].unique()):
+        sub = res_year[(res_year["h"] == h) & res_year["model"].isin(["lgbm", "ridge"])]
+        cell = sub["ratio"].map("{:.2f}".format) + sub["signif"]
+        wide = (sub.assign(cell=cell, col=sub["asset_class"].astype(str) + " " + sub["model"])
+                   .pivot(index="year", columns="col", values="cell"))
+        cols = [f"{c} {m}" for c in CLASS_ORDER for m in ["lgbm", "ridge"] if f"{c} {m}" in wide]
+        print(f"\nh = {h}\n{wide[cols].fillna('').to_string()}")
+
     print(f"\nWritten: analysis_{target}.csv, analysis_class_{target}.csv, "
-          f"figures/qlike_vs_har_{target}.png")
+          f"analysis_year_{target}.csv, analysis_regime_{target}.csv,\n"
+          f"         figures/qlike_vs_har_{target}.png, figures/ratio_by_year_{target}.png")
 
 
 def main():

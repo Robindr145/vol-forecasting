@@ -17,7 +17,7 @@ pip install -r requirements.txt
 python -m src.download          # 1. raw data -> data/raw/ (once; crypto takes a while)
 python -m src.features          # 2. targets + features -> data/processed/
 python -m src.run_experiment    # 3. walk-forward for all models -> results/
-python -m src.analyze           # 4. every model vs HAR per asset and asset class: QLIKE ratio, DM test, heatmap
+python -m src.analyze           # 4. every model vs HAR per asset, asset class, test year and volatility regime
 python -m pytest tests/         # smoke test on synthetic data (no download needed)
 ```
 
@@ -34,7 +34,7 @@ Run a subset: `python -m src.run_experiment --models har lgbm --horizons 1`.
 | `src/models.py`      | Naive, GARCH(1,1), HAR, Lasso, Ridge, Random forest, LightGBM (one interface)              |
 | `src/walkforward.py` | Expanding-window yearly folds with an h-day gap                                            |
 | `src/metrics.py`     | MSE, QLIKE, Diebold-Mariano (Newey-West)                                                   |
-| `src/analyze.py`     | Every model vs HAR per asset and asset class: QLIKE ratio, DM test, heatmap                |
+| `src/analyze.py`     | Every model vs HAR per asset, asset class, test year and regime: QLIKE ratio, DM test      |
 | `notebooks/`         | Exploration and report figures                                                             |
 | `results/`           | Out-of-sample predictions and summaries                                                    |
 
@@ -47,4 +47,5 @@ Run a subset: `python -m src.run_experiment --models har lgbm --horizons 1`.
 
 - No shuffling: training data always precedes test data; a gap of h rows avoids target overlap.
 - Scalers and hyperparameters are fit on training data only. Lasso, Ridge, Random forest and LightGBM are tuned inside every training window with time-ordered cross-validation: the last 4 blocks of 10% of the window are validation blocks, each predicted by a model fitted on all earlier data (minus the h-day gap), and the setting with the lowest mean QLIKE is refitted on the whole window. LightGBM picks its number of boosting rounds by early stopping on QLIKE. The chosen settings are stored per fold in the `params` column of the predictions.
+- Regimes (RQ3): every test day is labelled calm, normal or turbulent by the tercile of HAR's own forecast for that asset, so the split uses only information known at forecast time.
 - GARCH forecasts close-to-close variance; it is mapped to the range-based target with a linear calibration fitted on training data.
