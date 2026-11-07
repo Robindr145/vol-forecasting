@@ -123,7 +123,7 @@ from .targets import ESTIMATORS
 ALL_FEATURES = ["har_d", "har_w", "har_m", "neg_ret", "har_d_down", "rel_volume",
                 "rel_dollar_volume", "overnight", "rel_trades", "taker_buy_share", "log_vix", "dow"] + \
                [f"est_{name}" for name in ESTIMATORS] + \
-               ["har_q", "har_y", "ewm_63", "ewm_250"]   # longer memory (features.py)
+               ["gap_q", "gap_y", "gap_ewm63", "gap_ewm250"]   # longer memory (features.py)
 # Columns that are entirely NaN for an asset (e.g. the target's own est_ column,
 # or log_vix for crypto) are dropped automatically in _Sklearn.fit.
 

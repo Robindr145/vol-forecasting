@@ -23,9 +23,9 @@ FEATURE_GROUPS = {
     "orderflow": ["rel_trades", "taker_buy_share"],  # crypto only
     "vix": ["log_vix"],                  # traditional only
     "calendar": ["dow"],
-    # memory beyond HAR's month: quarter/year averages and exponentially weighted
-    # averages over the whole past (half-life of a quarter and of a year)
-    "longmem": ["har_q", "har_y", "ewm_63", "ewm_250"],
+    # memory beyond HAR's month: how far this month's volatility is above or
+    # below its quarter/year average and its exponentially weighted past
+    "longmem": ["gap_q", "gap_y", "gap_ewm63", "gap_ewm250"],
     # today's variance measured by the OTHER estimators (each sees a different
     # part of the bar); the one used as target is skipped to avoid duplicates
     "estimators": [f"est_{name}" for name in ESTIMATORS],
@@ -64,12 +64,19 @@ def build_asset_table(df: pd.DataFrame, asset: str, asset_class: str,
 
     # Longer memory (not part of HAR; only the ML models get these). Volatility
     # moves back to a long-run level, and HAR's longest window is a month.
+    # The features are GAPS: this month's log-variance minus a long-run one
+    # (positive = more volatile than usual). A gap means the same in every period,
+    # so the models can use it to learn mean reversion.
     # min_periods=22: available after a month instead of a year of history.
-    out["har_q"] = _log(var.rolling(66, min_periods=22).mean())
-    out["har_y"] = _log(var.rolling(252, min_periods=22).mean())
-    # Exponentially weighted mean of ALL past days; weight halves every `hl` days
-    for hl in (63, 250):
-        out[f"ewm_{hl}"] = _log(var.ewm(halflife=hl, min_periods=22).mean())
+    long_run = {
+        "q": var.rolling(66, min_periods=22).mean(),           # quarter
+        "y": var.rolling(252, min_periods=22).mean(),          # year
+        # exponentially weighted mean of ALL past days; weight halves every hl days
+        "ewm63": var.ewm(halflife=63, min_periods=22).mean(),
+        "ewm250": var.ewm(halflife=250, min_periods=22).mean(),
+    }
+    for name, level in long_run.items():
+        out[f"gap_{name}"] = out["har_m"] - _log(level)
 
     # Asymmetry / leverage effect
     out["neg_ret"] = ret.clip(upper=0)
