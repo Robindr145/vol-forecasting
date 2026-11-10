@@ -4,6 +4,11 @@ Usage:
     python -m src.download            # everything
     python -m src.download --only trad
     python -m src.download --only crypto
+    python -m src.download --force    # download again, also what is already on disk
+
+Traditional files already on disk are skipped; for crypto only the months
+that are not on disk yet are downloaded (crypto takes long). --force redoes all.
+A ticker that returns no data is reported and skipped, not fatal.
 
 Traditional assets: daily OHLCV from Yahoo Finance (yfinance).
 Crypto: monthly 1-minute kline ZIPs from data.binance.vision, aggregated
@@ -28,27 +33,43 @@ KLINE_COLS = [
 
 
 # ---------------------------------------------------------------- traditional
-def download_traditional() -> None:
+def trad_tickers() -> list[str]:
+    """ETFs, then the VIX and every implied-volatility index in config."""
+    indices = {config.VIX_TICKER, *config.IMPLIED_VOL.values(), *config.CLASS_IMPLIED_VOL.values()}
+    return list(config.TRAD_TICKERS) + sorted(indices)
+
+
+def download_traditional(force: bool = False) -> None:
+    import time
     import yfinance as yf
 
     out = config.DATA_RAW / "traditional"
     out.mkdir(parents=True, exist_ok=True)
-    tickers = list(config.EQUITY_TICKERS) + [config.VIX_TICKER]
-    for t in tickers:
+    missing = []
+    for t in trad_tickers():
+        path = out / f"{t.replace('^', '')}.parquet"
+        if path.exists() and not force:
+            print(f"{t}: already downloaded, skipped")
+            continue
         df = yf.download(
             t, start=config.TRAD_START, end=config.TRAD_END,
             interval="1d", auto_adjust=True, progress=False,
             multi_level_index=False,
         )
         if df.empty:
-            raise RuntimeError(f"No data returned for {t}")
+            print(f"{t}: NO DATA returned, skipped")
+            missing.append(t)
+            continue
         df.columns = [c.lower() for c in df.columns]
         df.index = pd.to_datetime(df.index).tz_localize(None)
         df.index.name = "date"
-        name = t.replace("^", "")
-        df.to_parquet(out / f"{name}.parquet")
+        df.to_parquet(path)
         print(f"{t}: {len(df)} days ({df.index[0].date()} to {df.index[-1].date()})")
-    (out / "DOWNLOADED_ON.txt").write_text(str(date.today()))
+        time.sleep(1)  # be gentle with Yahoo's rate limit
+    note = f"{date.today()}\nno data: {', '.join(missing) or 'none'}\n"
+    (out / "DOWNLOADED_ON.txt").write_text(note)
+    if missing:
+        print(f"\nNo data for: {', '.join(missing)}. Features that need them stay empty.")
 
 
 # --------------------------------------------------------------------- crypto
@@ -88,33 +109,50 @@ def _daily_from_minutes(m: pd.DataFrame) -> pd.DataFrame:
     return daily
 
 
-def download_crypto() -> None:
+def download_crypto(force: bool = False) -> None:
+    """Download the months that are not on disk yet (all months with --force).
+
+    So extending CRYPTO_START or CRYPTO_END, or adding a coin, only downloads
+    what is new.
+    """
     out = config.DATA_RAW / "crypto"
     out.mkdir(parents=True, exist_ok=True)
     session = requests.Session()
     for sym in config.CRYPTO_SYMBOLS:
-        parts = []
+        path = out / f"{sym}.parquet"
+        old = pd.read_parquet(path) if path.exists() and not force else None
+        have = set(old.index.to_period("M")) if old is not None else set()
+        parts = [old] if old is not None else []
+        new_days = 0
         for p in _months(config.CRYPTO_START, config.CRYPTO_END):
+            if p in have:
+                continue
             url = f"{config.BINANCE_BASE}/{sym}/1m/{sym}-1m-{p.year}-{p.month:02d}.zip"
             r = session.get(url, timeout=60)
-            if r.status_code == 404:
-                print(f"  {sym} {p}: not available, skipped")
+            if r.status_code == 404:   # not listed yet in that month (or delisted)
                 continue
             r.raise_for_status()
-            parts.append(_daily_from_minutes(_read_kline_zip(r.content)))
+            month = _daily_from_minutes(_read_kline_zip(r.content))
+            parts.append(month)
+            new_days += len(month)
+        if not parts:
+            print(f"{sym}: NO DATA on Binance, skipped")
+            continue
         daily = pd.concat(parts).sort_index()
         daily = daily[~daily.index.duplicated(keep="first")]
         daily.index.name = "date"
-        daily.to_parquet(out / f"{sym}.parquet")
-        print(f"{sym}: {len(daily)} days ({daily.index[0].date()} to {daily.index[-1].date()})")
+        daily.to_parquet(path)
+        print(f"{sym}: {len(daily)} days ({daily.index[0].date()} to {daily.index[-1].date()}), "
+              f"{new_days} new")
     (out / "DOWNLOADED_ON.txt").write_text(str(date.today()))
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", choices=["trad", "crypto"])
+    ap.add_argument("--force", action="store_true", help="download again, also files already on disk")
     args = ap.parse_args()
     if args.only in (None, "trad"):
-        download_traditional()
+        download_traditional(args.force)
     if args.only in (None, "crypto"):
-        download_crypto()
+        download_crypto(args.force)

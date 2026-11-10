@@ -22,9 +22,11 @@ FEATURE_GROUPS = {
     "overnight": ["overnight"],          # traditional only
     "orderflow": ["rel_trades", "taker_buy_share"],  # crypto only
     "vix": ["log_vix"],                  # traditional only
+    "ivol": ["log_ivol"],                # implied volatility of the asset or its class
     "calendar": ["dow"],
     # memory beyond HAR's month: how far this month's volatility is above or
     # below its quarter/year average and its exponentially weighted past
+    # (traditional only, see build_asset_table)
     "longmem": ["gap_q", "gap_y", "gap_ewm63", "gap_ewm250"],
     # today's variance measured by the OTHER estimators (each sees a different
     # part of the bar); the one used as target is skipped to avoid duplicates
@@ -45,7 +47,8 @@ def _clean(var: pd.Series) -> pd.Series:
 
 def build_asset_table(df: pd.DataFrame, asset: str, asset_class: str,
                       target: str = "parkinson",
-                      vix: pd.Series | None = None) -> pd.DataFrame:
+                      vix: pd.Series | None = None,
+                      ivol: pd.Series | None = None) -> pd.DataFrame:
     df = df.sort_index().copy()
     df = df[(df["high"] > 0) & (df["low"] > 0)]
     var = _clean(ESTIMATORS[target](df))
@@ -77,6 +80,13 @@ def build_asset_table(df: pd.DataFrame, asset: str, asset_class: str,
     }
     for name, level in long_run.items():
         out[f"gap_{name}"] = out["har_m"] - _log(level)
+    # Not for crypto: with only a few years of history per training window
+    # (first test year 2021, Binance data from 2017) the long-run level means
+    # little, and the ablation showed these features made crypto forecasts
+    # clearly worse (h = 22: 7-23% higher QLIKE), while they helped equities.
+    # All-NaN columns are dropped by the models (models._Sklearn.fit).
+    if asset_class == "crypto":
+        out[list(FEATURE_GROUPS["longmem"])] = np.nan
 
     # Asymmetry / leverage effect
     out["neg_ret"] = ret.clip(upper=0)
@@ -96,6 +106,10 @@ def build_asset_table(df: pd.DataFrame, asset: str, asset_class: str,
         out["rel_trades"] = np.nan
         out["taker_buy_share"] = np.nan
         out["log_vix"] = np.log(vix.reindex(df.index).ffill()) if vix is not None else np.nan
+    # Implied volatility (traditional only; None for crypto). ffill at most a
+    # week, so a discontinued index does not carry a stale value for years.
+    out["log_ivol"] = (np.log(ivol.reindex(df.index).ffill(limit=5))
+                       if ivol is not None else np.nan)
 
     out["dow"] = df.index.day_of_week
 
@@ -115,17 +129,31 @@ def build_asset_table(df: pd.DataFrame, asset: str, asset_class: str,
     return out
 
 
+def _index(name: str | None) -> pd.Series | None:
+    """Close of a downloaded index such as ^VIX, or None if it is not on disk."""
+    if name is None:
+        return None
+    p = config.DATA_RAW / "traditional" / f"{name.replace('^', '')}.parquet"
+    return pd.read_parquet(p)["close"] if p.exists() else None
+
+
+def implied_vol_for(asset: str, asset_class: str) -> pd.Series | None:
+    """The asset's own implied-volatility index, else its class's, else None."""
+    own = _index(config.IMPLIED_VOL.get(asset))
+    return own if own is not None else _index(config.CLASS_IMPLIED_VOL.get(asset_class))
+
+
 def build_all(target: str = "parkinson") -> pd.DataFrame:
     trad = config.DATA_RAW / "traditional"
     crypto = config.DATA_RAW / "crypto"
-    vix_path = trad / f"{config.VIX_TICKER.replace('^', '')}.parquet"
-    vix = pd.read_parquet(vix_path)["close"] if vix_path.exists() else None
+    vix = _index(config.VIX_TICKER)
 
     tables = []
-    for t, cls in config.EQUITY_TICKERS.items():
+    for t, cls in config.TRAD_TICKERS.items():
         p = trad / f"{t}.parquet"
         if p.exists():
-            tables.append(build_asset_table(pd.read_parquet(p), t, cls, target, vix))
+            tables.append(build_asset_table(pd.read_parquet(p), t, cls, target, vix,
+                                            implied_vol_for(t, cls)))
     for s in config.CRYPTO_SYMBOLS:
         p = crypto / f"{s}.parquet"
         if p.exists():

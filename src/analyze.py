@@ -24,9 +24,9 @@ from .metrics import diebold_mariano, qlike_losses
 
 BENCHMARK = "har"
 MODEL_ORDER = ["naive", "garch", "lasso", "ridge", "rf", "lgbm"]
-ASSET_ORDER = list(config.EQUITY_TICKERS) + config.CRYPTO_SYMBOLS
-ASSET_CLASS = {**config.EQUITY_TICKERS, **{s: "crypto" for s in config.CRYPTO_SYMBOLS}}
-CLASS_ORDER = ["equity", "bond", "gold", "crypto", "all"]   # "all" = every asset together
+ASSET_ORDER = list(config.TRAD_TICKERS) + config.CRYPTO_SYMBOLS
+ASSET_CLASS = config.ASSET_CLASS
+CLASS_ORDER = config.CLASSES + ["all"]   # "all" = every asset together
 
 
 def _stars(p: float) -> str:
@@ -78,7 +78,7 @@ def _with_all(preds: pd.DataFrame) -> pd.DataFrame:
 
 
 def compare_classes(preds: pd.DataFrame, benchmark: str = BENCHMARK, by: str | None = None) -> pd.DataFrame:
-    """The same comparison per asset class (equity, bond, gold, crypto, and all assets).
+    """The same comparison per asset class (equity, bond, commodity, fx, crypto, and all assets).
 
     For every test day the losses are averaged over the assets of the class, and
     the DM test runs on that daily average. Testing the class as a whole has more
