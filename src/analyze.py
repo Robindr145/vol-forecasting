@@ -4,6 +4,7 @@ and (RQ3) per test year and per volatility regime.
 Usage:
     python -m src.analyze                          # every target with a predictions file
     python -m src.analyze --target parkinson yang_zhang
+    python -m src.analyze --compare parkinson_base parkinson   # run B vs run A, per model
 
 Reads  results/predictions_<target>.parquet       (written by run_experiment.py)
 Writes results/analysis_<target>.csv              (per asset: QLIKE, ratio to HAR, DM test)
@@ -25,7 +26,7 @@ BENCHMARK = "har"
 MODEL_ORDER = ["naive", "garch", "lasso", "ridge", "rf", "lgbm"]
 ASSET_ORDER = list(config.EQUITY_TICKERS) + config.CRYPTO_SYMBOLS
 ASSET_CLASS = {**config.EQUITY_TICKERS, **{s: "crypto" for s in config.CRYPTO_SYMBOLS}}
-CLASS_ORDER = ["equity", "bond", "gold", "crypto"]
+CLASS_ORDER = ["equity", "bond", "gold", "crypto", "all"]   # "all" = every asset together
 
 
 def _stars(p: float) -> str:
@@ -70,8 +71,14 @@ def compare(preds: pd.DataFrame, benchmark: str = BENCHMARK) -> pd.DataFrame:
     return _with_stars(pd.DataFrame(rows))
 
 
+def _with_all(preds: pd.DataFrame) -> pd.DataFrame:
+    """Add the asset class, plus a copy of every row with class "all" (all assets together)."""
+    preds = preds.assign(asset_class=preds["asset"].map(ASSET_CLASS))
+    return pd.concat([preds, preds.assign(asset_class="all")])
+
+
 def compare_classes(preds: pd.DataFrame, benchmark: str = BENCHMARK, by: str | None = None) -> pd.DataFrame:
-    """The same comparison per asset class (equity, bond, gold, crypto).
+    """The same comparison per asset class (equity, bond, gold, crypto, and all assets).
 
     For every test day the losses are averaged over the assets of the class, and
     the DM test runs on that daily average. Testing the class as a whole has more
@@ -80,8 +87,7 @@ def compare_classes(preds: pd.DataFrame, benchmark: str = BENCHMARK, by: str | N
     `by` splits each class further on a column of `preds`, e.g. "year" (the test
     year, from walkforward.py) or "regime" (see add_regime).
     """
-    preds = preds.assign(loss=qlike_losses(preds["y_true"], preds["y_pred"]),
-                         asset_class=preds["asset"].map(ASSET_CLASS))
+    preds = _with_all(preds.assign(loss=qlike_losses(preds["y_true"], preds["y_pred"])))
     keys = ["asset_class", "h"] + ([by] if by else [])
     rows = []
     for key, g in preds.groupby(keys, observed=True):
@@ -301,16 +307,58 @@ def analyze(target: str) -> None:
           f"         figures/qlike_vs_har_{target}.png, figures/ratio_by_year_{target}.png")
 
 
+def compare_runs(name_a: str, name_b: str) -> pd.DataFrame:
+    """Run B against run A, model by model (e.g. without vs with a feature group).
+
+    For every model in both runs, per asset class (and all assets) and horizon:
+    ratio = QLIKE of B / QLIKE of A on the same days (below 1: B is better), with
+    a DM test on the daily losses averaged over the assets of the class.
+    Writes results/compare_<A>_vs_<B>.csv.
+    """
+    a = pd.read_parquet(config.RESULTS / f"predictions_{name_a}.parquet")
+    b = pd.read_parquet(config.RESULTS / f"predictions_{name_b}.parquet")
+    keys = ["asset", "h", "model"]
+    # the date is the index (named "date" in real runs); make it an ordinary column
+    a, b = (x.rename_axis("date").reset_index() for x in (a, b))
+    both = a[keys + ["date", "y_true", "y_pred"]].merge(
+        b[keys + ["date", "y_pred"]], on=keys + ["date"], suffixes=("_a", "_b"))
+    both = _with_all(both.assign(loss_a=qlike_losses(both["y_true"], both["y_pred_a"]),
+                                 loss_b=qlike_losses(both["y_true"], both["y_pred_b"])))
+    rows = []
+    for (cls, h, model), g in both.groupby(["asset_class", "h", "model"]):
+        daily = g.groupby("date")[["loss_a", "loss_b"]].mean()
+        if np.allclose(daily["loss_a"], daily["loss_b"]):
+            continue                      # identical in both runs (naive, GARCH, HAR)
+        stat, p = diebold_mariano(daily["loss_b"], daily["loss_a"], h)
+        rows.append({"asset_class": cls, "h": h, "model": model, "days": len(daily),
+                     "qlike_a": daily["loss_a"].mean(), "qlike_b": daily["loss_b"].mean(),
+                     "ratio": daily["loss_b"].mean() / daily["loss_a"].mean(),
+                     "dm_stat": stat, "dm_p": p})
+    res = _with_stars(pd.DataFrame(rows))
+    res.to_csv(config.RESULTS / f"compare_{name_a}_vs_{name_b}.csv", index=False)
+
+    print(f"\n=== {name_b} relative to {name_a}: QLIKE ratio (below 1 = {name_b} better) ===")
+    for h in sorted(res["h"].unique()):
+        print(f"\nh = {h}\n{_table(res[res['h'] == h], 'asset_class', CLASS_ORDER).to_string()}")
+    print(f"\nWritten: compare_{name_a}_vs_{name_b}.csv")
+    return res
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", nargs="+", default=None,
                     help="target estimator(s); default: every results/predictions_<target>.parquet")
+    ap.add_argument("--compare", nargs=2, metavar=("A", "B"), default=None,
+                    help="compare two runs model by model, e.g. --compare parkinson_base parkinson")
     args = ap.parse_args()
+    pd.set_option("display.width", 140)
+    if args.compare:
+        compare_runs(*args.compare)
+        return
     targets = args.target or sorted(p.stem.removeprefix("predictions_")
                                     for p in config.RESULTS.glob("predictions_*.parquet"))
     if not targets:
         raise SystemExit("No results/predictions_<target>.parquet found; run src.run_experiment first.")
-    pd.set_option("display.width", 140)
     for target in targets:
         analyze(target)
 

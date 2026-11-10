@@ -18,6 +18,7 @@ python -m src.download          # 1. raw data -> data/raw/ (once; crypto takes a
 python -m src.features          # 2. targets + features -> data/processed/
 python -m src.run_experiment    # 3. walk-forward for all models -> results/
 python -m src.analyze           # 4. every model vs HAR per asset, asset class, test year and volatility regime
+python -m src.analyze --compare parkinson_base parkinson   # run B vs run A, model by model (ablation)
 python -m pytest tests/         # smoke test on synthetic data (no download needed)
 ```
 
