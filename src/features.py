@@ -38,11 +38,66 @@ def _log(x):
     return np.log(x + EPS)
 
 
-def _clean(var: pd.Series) -> pd.Series:
-    """Days with variance ~0 (high == low, or a pure trend day for Rogers-Satchell)
-    give log-variance of about -28: a huge artificial outlier. Treat them as
-    missing and carry yesterday's value forward. Report the count in the paper."""
-    return var.where(var > 1e-10).ffill().clip(lower=EPS)
+# Estimators built on the whole high-low range: a real day is never (almost)
+# zero for them, so a value far below normal is a broken bar. Rogers-Satchell
+# and close-to-close are legitimately close to 0 on many days (a day that closes
+# at its high; a day with almost no net return), so the relative check below
+# would wrongly remove ~4% of their days; they only get the zero check.
+RANGE_BASED = {"parkinson", "garman_klass", "yang_zhang"}
+
+
+def _clean(var: pd.Series, bad: pd.Series | None = None, relative: bool = True) -> pd.Series:
+    """Treat impossible variances as missing and carry yesterday's value forward.
+
+    - variance ~0 (high == low, or a pure trend day for Rogers-Satchell): log-
+      variance of about -28, a huge artificial outlier;
+    - (relative=True, range-based estimators only) variance more than e^5 (~150x)
+      below the asset's median of the past year: a stale or broken bar (e.g.
+      thinly traded currency ETFs in 2006); a real market does not become 150
+      times calmer from one day to the next;
+    - `bad`: bars flagged by _fix_bars (impossible intraday range).
+    Report the counts in the paper (build_all prints them).
+    """
+    typical = var.rolling(252, min_periods=20).median().shift(1)
+    ok = var > 1e-10
+    if relative:
+        ok &= ~(var < typical * np.exp(-5))
+    if bad is not None:
+        ok &= ~bad.reindex(var.index, fill_value=False)
+    return var.where(ok).ffill().clip(lower=EPS)
+
+
+def _fix_bars(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
+    """Make every bar consistent and flag impossible ones.
+
+    - Adjusted prices (dividends, splits) are rounded, so the close sometimes
+      lies a cent outside [low, high]: widen high/low to include open and close.
+    - A range of high/low > 20 in one day (log > 3) is a bad print, e.g. one
+      erroneous trade in Binance's minute data; returned as `bad` for _clean.
+    """
+    df = df.copy()
+    df["high"] = df[["high", "open", "close"]].max(axis=1)
+    df["low"] = df[["low", "open", "close"]].min(axis=1)
+    bad = np.log(df["high"] / df["low"]) > 3
+    return df, bad
+
+
+def _drop_flat_start(df: pd.DataFrame, window: int = 60, max_flat: float = 0.05) -> pd.DataFrame:
+    """Drop the early years in which most daily bars are flat (high == low).
+
+    Yahoo's early history of some indices only has a closing level (open = high =
+    low = close), which carries no intraday range, so range estimators cannot be
+    computed. Keep the data from the first day on which, over the last 60 days,
+    at most 5% of the bars are flat. Flat bars after that are handled by _clean.
+    """
+    flat = (df["high"] <= df["low"]).astype(float).to_numpy()
+    share = pd.Series(flat).rolling(window, min_periods=1).mean().to_numpy()
+    ok = np.flatnonzero(share <= max_flat)
+    if len(ok) == 0:
+        return df.iloc[0:0]
+    # the first 60-day window that is (almost) free of flat bars ends at ok[0];
+    # keep the data from the start of that window
+    return df.iloc[max(0, ok[0] - window + 1):]
 
 
 def build_asset_table(df: pd.DataFrame, asset: str, asset_class: str,
@@ -51,7 +106,11 @@ def build_asset_table(df: pd.DataFrame, asset: str, asset_class: str,
                       ivol: pd.Series | None = None) -> pd.DataFrame:
     df = df.sort_index().copy()
     df = df[(df["high"] > 0) & (df["low"] > 0)]
-    var = _clean(ESTIMATORS[target](df))
+    df = _drop_flat_start(df)
+    # the first days after a listing or IPO are not a normal market
+    df = df.iloc[5:]
+    df, bad = _fix_bars(df)
+    var = _clean(ESTIMATORS[target](df), bad, relative=target in RANGE_BASED)
     ret = np.log(df["close"]).diff()
 
     out = pd.DataFrame(index=df.index)
@@ -59,6 +118,8 @@ def build_asset_table(df: pd.DataFrame, asset: str, asset_class: str,
     out["asset_class"] = asset_class
     out["ret"] = ret
     out["var"] = var
+    raw = ESTIMATORS[target](df)
+    out.attrs["cleaned_days"] = int((raw != var).sum())   # reported by build_all
 
     # HAR components (Corsi 2009), in logs
     out["har_d"] = _log(var)
@@ -93,7 +154,9 @@ def build_asset_table(df: pd.DataFrame, asset: str, asset_class: str,
     out["har_d_down"] = out["har_d"] * (ret < 0)  # today's log-vol, 0 on days the price rose
 
     # Activity
-    out["rel_volume"] = _log(df["volume"] / df["volume"].rolling(20).mean())
+    # (indices often report no volume: then 0, which becomes NaN here)
+    volume = df["volume"].where(df["volume"] > 0) if "volume" in df else pd.Series(np.nan, df.index)
+    out["rel_volume"] = _log(volume / volume.rolling(20, min_periods=10).mean())
 
     if asset_class == "crypto":
         out["rel_trades"] = _log(df["n_trades"] / df["n_trades"].rolling(20).mean())
@@ -115,7 +178,7 @@ def build_asset_table(df: pd.DataFrame, asset: str, asset_class: str,
 
     # Other volatility estimators of today, as extra features
     for name, fn in ESTIMATORS.items():
-        out[f"est_{name}"] = np.nan if name == target else _log(_clean(fn(df)))
+        out[f"est_{name}"] = np.nan if name == target else _log(_clean(fn(df), bad, relative=name in RANGE_BASED))
 
     # Targets: log of the mean daily variance over the NEXT h days (t+1 ... t+h).
     # rolling(h).mean() at row t = mean of rows t-h+1 ... t (the past h days);
@@ -150,9 +213,10 @@ def build_all(target: str = "parkinson") -> pd.DataFrame:
 
     tables = []
     for t, cls in config.TRAD_TICKERS.items():
-        p = trad / f"{t}.parquet"
+        name = config.asset_name(t)
+        p = trad / f"{name}.parquet"
         if p.exists():
-            tables.append(build_asset_table(pd.read_parquet(p), t, cls, target, vix,
+            tables.append(build_asset_table(pd.read_parquet(p), name, cls, target, vix,
                                             implied_vol_for(t, cls)))
     for s in config.CRYPTO_SYMBOLS:
         p = crypto / f"{s}.parquet"
@@ -160,6 +224,10 @@ def build_all(target: str = "parkinson") -> pd.DataFrame:
             tables.append(build_asset_table(pd.read_parquet(p), s, "crypto", target))
     if not tables:
         raise FileNotFoundError("No raw data found. Run `python -m src.download` first.")
+    cleaned = {t["asset"].iloc[0]: t.attrs.get("cleaned_days", 0) for t in tables if len(t)}
+    flagged = {a: n for a, n in cleaned.items() if n}
+    print(f"{target}: days with an impossible variance, replaced by the day before: "
+          + (", ".join(f"{a} {n}" for a, n in sorted(flagged.items(), key=lambda x: -x[1])) or "none"))
     full = pd.concat(tables)
     full.index.name = "date"
     return full

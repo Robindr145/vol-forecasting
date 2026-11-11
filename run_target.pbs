@@ -2,10 +2,13 @@
 #PBS -l nodes=1:ppn=32
 #PBS -l mem=64gb
 #PBS -l walltime=24:00:00
-# One target estimator per job: qsub -N vol_<target> -v TARGET=<target> run_target.pbs
-# 7 models x 45 assets x 3 horizons. The predictions are saved after every
-# asset and --resume skips what is already done, so if a job hits the time
-# limit, simply submit it again: it continues where it stopped.
+# One target estimator per job:
+#   qsub -N vol_<target> -v TARGET=<target> run_target.pbs
+# Only some asset classes (separate them with ':' because qsub -v uses commas):
+#   qsub -N vol_<target> -v TARGET=<target>,CLASSES=equity:bond:crypto run_target.pbs
+# The predictions are saved after every asset and --resume skips what is
+# already done: if a job hits the time limit, submit it again and it continues.
+# Running the remaining classes later with the same command also only adds them.
 
 module load Python/3.11.5-GCCcore-13.2.0
 cd $PBS_O_WORKDIR
@@ -15,6 +18,6 @@ export OMP_NUM_THREADS=${PBS_NP:-32}
 export LOKY_MAX_CPU_COUNT=${PBS_NP:-32}
 export PYTHONUNBUFFERED=1   # progress shows up in the .o file while the job runs
 
-python -m src.run_experiment --target "$TARGET" --resume
+python -m src.run_experiment --target "$TARGET" --resume ${CLASSES:+--classes ${CLASSES//:/ }}
 
 deactivate

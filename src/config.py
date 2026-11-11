@@ -11,6 +11,7 @@ DATA_PROCESSED = ROOT / "data" / "processed"
 RESULTS = ROOT / "results"
 
 # Traditional assets (daily OHLCV via yfinance), with their asset class.
+# A leading '^' marks an index on Yahoo; files and tables drop it (^N225 -> N225).
 # Several assets per class, so a conclusion about a class never rests on one
 # ETF. Each series starts at the ETF's launch (yfinance returns what exists).
 TRAD_TICKERS = {
@@ -45,6 +46,31 @@ TRAD_TICKERS = {
     "FXB": "fx",  # pound (2006)
     "FXA": "fx",  # Australian dollar (2006)
     "UUP": "fx",  # dollar index (2007)
+    # stock: the 30 Dow Jones stocks (composition of 2025), the universe of
+    # Christensen, Siggaard & Veliyev (2023). A single stock has, besides the
+    # market, a large volatility of its own (earnings, news): new information
+    # that more index ETFs would not add. Survivorship: today's members.
+    "AAPL": "stock", "AMGN": "stock", "AMZN": "stock", "AXP": "stock",
+    "BA": "stock", "CAT": "stock", "CRM": "stock", "CSCO": "stock",
+    "CVX": "stock", "DIS": "stock", "GS": "stock", "HD": "stock",
+    "HON": "stock", "IBM": "stock", "JNJ": "stock", "JPM": "stock",
+    "KO": "stock", "MCD": "stock", "MMM": "stock", "MRK": "stock",
+    "MSFT": "stock", "NKE": "stock", "NVDA": "stock", "PG": "stock",
+    "SHW": "stock", "TRV": "stock", "UNH": "stock", "V": "stock",
+    "VZ": "stock", "WMT": "stock",
+    # intl: stock indices on their own exchange (local opening hours, local
+    # crises), not US-listed country ETFs that trade while those markets are
+    # closed. Indices have no (or no meaningful) volume: those features stay empty.
+    "^N225": "intl",      # Japan, Nikkei 225
+    "^HSI": "intl",       # Hong Kong, Hang Seng
+    "^KS11": "intl",      # South Korea, KOSPI
+    "^AXJO": "intl",      # Australia, ASX 200
+    "^BSESN": "intl",     # India, Sensex
+    "^GDAXI": "intl",     # Germany, DAX
+    "^FCHI": "intl",      # France, CAC 40
+    "^FTSE": "intl",      # United Kingdom, FTSE 100
+    "^STOXX50E": "intl",  # euro area, Euro Stoxx 50
+    "^BVSP": "intl",      # Brazil, Bovespa
 }
 VIX_TICKER = "^VIX"  # market-wide fear gauge, a feature for every traditional asset
 
@@ -52,10 +78,10 @@ VIX_TICKER = "^VIX"  # market-wide fear gauge, a feature for every traditional a
 # the next 30 days, from option prices (feature `log_ivol`). An asset's own index
 # where one exists, otherwise its class's index; assets without either get none.
 # Indices that yfinance does not return are skipped by the download.
+# (Not on Yahoo, so left out: RVX, VXEEM, VXEFA, VXXLE, VXSLV, EVZ.)
 IMPLIED_VOL = {
-    "SPY": "^VIX", "QQQ": "^VXN", "IWM": "^RVX", "DIA": "^VXD",
-    "EEM": "^VXEEM", "EFA": "^VXEFA", "XLE": "^VXXLE",
-    "GLD": "^GVZ", "SLV": "^VXSLV", "USO": "^OVX", "FXE": "^EVZ",
+    "SPY": "^VIX", "QQQ": "^VXN", "DIA": "^VXD",
+    "GLD": "^GVZ", "USO": "^OVX",
 }
 CLASS_IMPLIED_VOL = {
     "equity": "^VIX",
@@ -76,8 +102,14 @@ CRYPTO_START = "2017-08"  # first month (YYYY-MM)
 CRYPTO_END = "2025-12"    # last month (YYYY-MM)
 BINANCE_BASE = "https://data.binance.vision/data/spot/monthly/klines"
 
-ASSET_CLASS = {**TRAD_TICKERS, **{s: "crypto" for s in CRYPTO_SYMBOLS}}
-CLASSES = ["equity", "bond", "commodity", "fx", "crypto"]
+ASSET_CLASS = {**{t.replace("^", ""): c for t, c in TRAD_TICKERS.items()},
+               **{s: "crypto" for s in CRYPTO_SYMBOLS}}
+CLASSES = ["equity", "stock", "intl", "bond", "commodity", "fx", "crypto"]
+
+
+def asset_name(ticker: str) -> str:
+    """Name of an asset in files and tables: the ticker without '^' (^N225 -> N225)."""
+    return ticker.replace("^", "")
 
 # Forecast horizons in trading days (day, week, month; Corsi 2009)
 HORIZONS = [1, 5, 22]

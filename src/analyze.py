@@ -24,7 +24,7 @@ from .metrics import diebold_mariano, qlike_losses
 
 BENCHMARK = "har"
 MODEL_ORDER = ["naive", "garch", "lasso", "ridge", "rf", "lgbm"]
-ASSET_ORDER = list(config.TRAD_TICKERS) + config.CRYPTO_SYMBOLS
+ASSET_ORDER = [config.asset_name(t) for t in config.TRAD_TICKERS] + config.CRYPTO_SYMBOLS
 ASSET_CLASS = config.ASSET_CLASS
 CLASS_ORDER = config.CLASSES + ["all"]   # "all" = every asset together
 
@@ -78,7 +78,7 @@ def _with_all(preds: pd.DataFrame) -> pd.DataFrame:
 
 
 def compare_classes(preds: pd.DataFrame, benchmark: str = BENCHMARK, by: str | None = None) -> pd.DataFrame:
-    """The same comparison per asset class (equity, bond, commodity, fx, crypto, and all assets).
+    """The same comparison per asset class (see config.CLASSES, and all assets).
 
     For every test day the losses are averaged over the assets of the class, and
     the DM test runs on that daily average. Testing the class as a whole has more
@@ -152,7 +152,7 @@ def heatmap(res: pd.DataFrame, path, title: str, benchmark: str = BENCHMARK) -> 
     assets = [a for a in ASSET_ORDER if a in set(res["asset"])]
     horizons = sorted(res["h"].unique())
 
-    fig, axes = plt.subplots(1, len(horizons), figsize=(4.2 * len(horizons), 0.45 * len(assets) + 1.6),
+    fig, axes = plt.subplots(1, len(horizons), figsize=(4.2 * len(horizons), 0.3 * len(assets) + 1.8),
                              facecolor=surface, sharey=True)
     axes = np.atleast_1d(axes)
     for ax, h in zip(axes, horizons):
