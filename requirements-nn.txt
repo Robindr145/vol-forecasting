@@ -1,0 +1,6 @@
+# Extra packages for the neural networks (src/nn.py), on top of requirements.txt:
+#   pip install -r requirements.txt -r requirements-nn.txt
+# On a machine without a GPU the CPU build of torch is much smaller:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install optuna
+torch>=2.2
+optuna>=3.6

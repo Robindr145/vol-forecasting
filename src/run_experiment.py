@@ -6,10 +6,18 @@ Usage:
     python -m src.run_experiment --drop longmem --tag base   # ablation: ML models without a feature group
     python -m src.run_experiment --classes bond fx           # only some asset classes (or --assets SPY TLT)
     python -m src.run_experiment --resume                    # continue a run that was stopped
+    python -m src.run_experiment --models mlp lstm --resume  # the neural networks (src/nn.py)
 
 The predictions file is written after every asset, so a job that hits its time
 limit keeps what it finished; --resume then only runs the asset/model/horizon
 combinations that are not in the file yet (so a new model can be added later).
+
+The neural networks (mlp, lstm) are trained on all selected assets together
+and are not in the default model list: ask for them with --models. They write
+results/nn/predictions_<target>[_<tag>]_<model>_h<h>.parquet (one file per
+model and horizon, so they can run as parallel jobs), saved after every test
+year and resumed per year; the chosen hyperparameters go to the matching
+results/nn/tuning_...json.
 
 Writes:
     results/predictions_<target>[_<tag>].parquet   (all out-of-sample forecasts)
@@ -24,12 +32,44 @@ from . import config
 from .features import FEATURE_GROUPS
 from .metrics import summarize
 from .models import MODELS
+from .nn import NN_KINDS
 from .walkforward import run_walkforward
+
+
+def nn_path(name, model, h, kind="predictions"):
+    """Neural networks get one file per model and horizon (results/nn/), so the
+    six network runs of a target can run as separate jobs at the same time.
+    analyze.load_predictions merges them with predictions_<name>.parquet."""
+    ext = "json" if kind == "tuning" else "parquet"
+    return config.RESULTS / "nn" / f"{kind}_{name}_{model}_h{h}.{ext}"
+
+
+def run_networks(args, table, name, models):
+    from .nn import run_nn_walkforward
+    (config.RESULTS / "nn").mkdir(parents=True, exist_ok=True)
+    for m in models:
+        for h in args.horizons:
+            path = nn_path(name, m, h)
+            parts = [pd.read_parquet(path)] if args.resume and path.exists() else []
+            done = set(parts[0]["year"]) if parts else set()
+            if done:
+                print(f"{m} h={h}: resuming, years done: {sorted(done)}")
+
+            def on_year(frame, parts=parts, path=path, m=m, h=h):
+                parts.append(frame.assign(model=m, h=h))
+                pd.concat(parts).to_parquet(path)       # save after every test year
+
+            run_nn_walkforward(table, m, h, dropped_groups=args.drop, done_years=done,
+                               tuning_path=nn_path(name, m, h, "tuning"), on_year=on_year,
+                               n_trials=args.nn_trials, n_seeds=args.nn_seeds)
+            if parts:
+                summ = summarize(pd.concat(parts))
+                print(f"\n{m} h={h}: mean QLIKE {summ['qlike'].mean():.4f} over {len(summ)} assets")
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--models", nargs="+", default=list(MODELS))
+    ap.add_argument("--models", nargs="+", default=list(MODELS), choices=list(MODELS) + NN_KINDS)
     ap.add_argument("--horizons", nargs="+", type=int, default=config.HORIZONS)
     ap.add_argument("--target", default="parkinson")
     ap.add_argument("--features", default=None,
@@ -41,6 +81,10 @@ def main():
                     help="only assets of these classes")
     ap.add_argument("--resume", action="store_true",
                     help="keep the predictions already in the output file and skip those assets")
+    ap.add_argument("--nn-trials", type=int, default=None,
+                    help=f"Optuna trials per search (default config.NN_TRIALS = {config.NN_TRIALS})")
+    ap.add_argument("--nn-seeds", type=int, default=None,
+                    help=f"networks per ensemble (default config.NN_SEEDS = {config.NN_SEEDS})")
     ap.add_argument("--tag", default="",
                     help="suffix for the output files, e.g. 'base' -> predictions_<target>_base.parquet")
     args = ap.parse_args()
@@ -60,15 +104,22 @@ def main():
 
     config.RESULTS.mkdir(exist_ok=True)
     out_path = config.RESULTS / f"predictions_{name}.parquet"
+    classic = [m for m in args.models if m in MODELS]
     all_preds, have = [], set()
-    if args.resume and out_path.exists():
+    # the main file is only touched when classic models are asked for, so a
+    # network job can run next to a classic job of the same target
+    if classic and args.resume and out_path.exists():
         old = pd.read_parquet(out_path)
         all_preds.append(old)
         have = set(zip(old["asset"], old["model"], old["h"]))
         print(f"Resuming: {len(have)} asset/model/horizon runs already done")
 
+    def save():
+        if all_preds:
+            pd.concat(all_preds).to_parquet(out_path)
+
     for asset, df in table.groupby("asset"):
-        todo = [(m, h) for h in args.horizons for m in args.models if (asset, m, h) not in have]
+        todo = [(m, h) for h in args.horizons for m in classic if (asset, m, h) not in have]
         if not todo:
             continue
         cls = "crypto" if df["asset_class"].iloc[0] == "crypto" else "traditional"
@@ -80,9 +131,13 @@ def main():
             all_preds.append(p.assign(model=m, h=h))
             print(f"{asset:8s} h={h:2d} {m:9s} {len(p):5d} preds  {time.time()-t0:5.1f}s")
         # save after every asset, so a stopped job keeps its work (see --resume)
-        if all_preds:
-            pd.concat(all_preds).to_parquet(out_path)
+        save()
 
+    nn_models = [m for m in args.models if m in NN_KINDS]
+    if nn_models:
+        run_networks(args, table, name, nn_models)
+    if not classic or not all_preds:
+        return
     preds = pd.concat(all_preds)
     preds.to_parquet(out_path)
     summ = summarize(preds)

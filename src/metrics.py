@@ -12,8 +12,8 @@ def mse(y_true_log, y_pred_log) -> float:
 def qlike_losses(y_true_log, y_pred_log) -> np.ndarray:
     """QLIKE per observation on the variance scale (Patton 2011).
 
-    Note: exp(E[log v]) underestimates E[v]; in the report, discuss whether
-    to add a bias correction (e.g. + 0.5 * residual variance) before exp().
+    Note: exp(E[log v]) underestimates E[v], and QLIKE punishes forecasts that
+    are too low; see analyze.apply_bias_correction for the fair comparison.
     """
     ratio = np.exp(np.asarray(y_true_log) - np.asarray(y_pred_log))
     return ratio - np.log(ratio) - 1

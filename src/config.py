@@ -128,4 +128,15 @@ LAST_TEST_YEAR = 2025
 CV_SPLITS = 4
 VAL_BLOCK = 0.1
 
+# Neural networks (src/nn.py), trained on all assets together. Hyperparameters
+# are searched by Optuna, not set here; these are the search's budget and the
+# training-loop mechanics.
+NN_TRIALS = 30            # Optuna trials per hyperparameter search
+NN_RETUNE_EVERY = 3       # years between searches (weights are refitted every year)
+NN_SEEDS = 5              # networks averaged per forecast (more = less noise, slower)
+NN_VAL_FRAC = 0.1         # last share of the training dates: validation / early stopping
+NN_STEPS_PER_EPOCH = 200  # mini-batches per epoch (an "epoch" is a fixed amount of training)
+NN_MAX_EPOCHS = 100       # upper bound; early stopping decides
+NN_PATIENCE = 8           # epochs without improvement before stopping
+
 SEED = 42

@@ -9,6 +9,7 @@ We forecast **how much** markets move (volatility), not **where** they move. The
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+pip install -r requirements-nn.txt   # only for the neural networks (torch, optuna)
 ```
 
 ## Pipeline
@@ -19,11 +20,13 @@ python -m src.features          # 2. targets + features -> data/processed/
 python -m src.run_experiment    # 3. walk-forward for all models -> results/
 python -m src.analyze           # 4. every model vs HAR per asset, asset class, test year and volatility regime
 python -m src.analyze --compare parkinson_base parkinson   # run B vs run A, model by model (ablation)
+python -m src.analyze --bias-correct                       # the same after a fair scale correction (see below)
 python -m pytest tests/         # smoke test on synthetic data (no download needed)
 ```
 
 Run a subset: `python -m src.run_experiment --models har lgbm --horizons 1`, or only some assets: `--classes bond fx`, `--assets SPY TLT`. On the HPC: `qsub -v TARGET=parkinson,CLASSES=equity:bond run_target.pbs`.
 The predictions are saved after every asset; `--resume` continues a stopped run (the HPC job script `run_target.pbs` always uses it).
+Neural networks: `python -m src.run_experiment --models mlp lstm --horizons 1` (not in the default list; on the HPC one job per network and horizon with `run_nn.pbs`, the LSTM on a GPU cluster). They write `results/nn/predictions_<target>_<model>_h<h>.parquet` and their chosen hyperparameters to `results/nn/tuning_...json`; `analyze` picks them up automatically.
 Ablation: `python -m src.run_experiment --drop longmem --tag base` runs the ML models without a feature group (groups in `src/features.py`) and writes `predictions_<target>_base.parquet`; HAR always keeps its three features.
 
 ## Structure
@@ -35,6 +38,7 @@ Ablation: `python -m src.run_experiment --drop longmem --tag base` runs the ML m
 | `src/targets.py`     | Parkinson, Garman-Klass, realized variance                                             |
 | `src/features.py`    | HAR, long memory, asymmetry, volume, overnight, order flow, VIX, implied vol, calendar |
 | `src/models.py`      | Naive, GARCH(1,1) calibrated and raw, HAR, Lasso, Ridge, Random forest, LightGBM       |
+| `src/nn.py`          | Neural networks (MLP, LSTM) trained on all assets together, tuned with Optuna          |
 | `src/walkforward.py` | Expanding-window yearly folds with an h-day gap                                        |
 | `src/metrics.py`     | MSE, QLIKE, Diebold-Mariano (Newey-West)                                               |
 | `src/analyze.py`     | Every model vs HAR per asset, asset class, test year and regime: QLIKE ratio, DM test  |
@@ -57,4 +61,6 @@ Ablation: `python -m src.run_experiment --drop longmem --tag base` runs the ML m
 - Long memory is used for traditional assets only. For crypto, with a few years of history per training window, it made the forecasts significantly worse (ablation: 7–23% higher QLIKE at h = 22), while it helped equities at h = 1.
 - Regimes (RQ3): every test day is labelled calm, normal or turbulent by the tercile of HAR's own forecast for that asset, so the split uses only information known at forecast time.
 - GARCH forecasts close-to-close variance, i.e. the full 24 hours from close to close. `garch` maps it to the target with a linear calibration fitted on training data (needed for the range-based targets of traditional assets, which only cover trading hours). `garch_raw` is the same forecast without calibration; it is a fair comparison for the 24-hour targets (close-to-close, Yang-Zhang) and for crypto, which trades around the clock.
+- Neural networks (`src/nn.py`; the module docstring explains every choice): one network for all assets together (pooled: a single asset has too few days), with the asset class as an input. Log-variance inputs and the target are taken relative to each asset's mean in the training window, then standardised with training statistics; missing inputs get a 0/1 indicator. The MLP sees today's inputs, the LSTM the last 22, 66 or 132 days (tuned), so their difference shows the value of a longer look back. Each network is a linear model plus a nonlinear part. Learning rate, weight decay, dropout, batch size, width, depth, loss (QLIKE or MSE) and sequence length are chosen by Optuna (TPE with pruning) on the last 10% of the training dates (after an h-day gap), every 3 years; the number of epochs by early stopping on that period, every year. The forecast is the mean of 5 networks refitted on the whole window. A test shows that replacing all data after a date by noise leaves earlier forecasts unchanged (`tests/test_nn.py`).
+- Bias correction (`analyze --bias-correct`): models fitted on log variance forecast E[log v], which is below log E[v]; QLIKE punishes forecasts that are too low, so they lose on scale alone, while a network trained on QLIKE learns the scale itself. On synthetic data this scale effect was the entire advantage of the networks. The correction shifts every model's log forecast by log(mean(exp(error))) from its own errors in earlier test years (the QLIKE-optimal constant, no look-ahead); the first test year of each asset is left out because it has no earlier errors. Report both versions; compare the networks with the other models on the corrected one.
 - `--resume` only runs the asset/model/horizon combinations that are not in the predictions file yet, so a model added later can be run on its own: the job script simply fills in what is missing.

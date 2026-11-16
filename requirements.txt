@@ -11,5 +11,4 @@ requests>=2.31
 matplotlib>=3.8
 shap>=0.45
 pytest>=8
-# later, for the LSTM:
-# torch>=2.2
+# neural networks: see requirements-nn.txt

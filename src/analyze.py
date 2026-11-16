@@ -5,8 +5,10 @@ Usage:
     python -m src.analyze                          # every target with a predictions file
     python -m src.analyze --target parkinson yang_zhang
     python -m src.analyze --compare parkinson_base parkinson   # run B vs run A, per model
+    python -m src.analyze --bias-correct           # same, after a fair scale correction (_bc)
 
 Reads  results/predictions_<target>.parquet       (written by run_experiment.py)
+       results/nn/predictions_<target>_<model>_h<h>.parquet (the networks, if run)
 Writes results/analysis_<target>.csv              (per asset: QLIKE, ratio to HAR, DM test)
        results/analysis_class_<target>.csv        (the same per asset class)
        results/analysis_year_<target>.csv         (per asset class and test year)
@@ -23,7 +25,8 @@ from . import config
 from .metrics import diebold_mariano, qlike_losses
 
 BENCHMARK = "har"
-MODEL_ORDER = ["naive", "garch", "garch_raw", "lasso", "ridge", "rf", "lgbm"]
+MODEL_ORDER = ["naive", "garch", "garch_raw", "lasso", "ridge", "rf", "lgbm", "mlp", "lstm"]
+NN_KINDS = ["mlp", "lstm"]   # as in nn.py (not imported: analyze must not need torch)
 ASSET_ORDER = [config.asset_name(t) for t in config.TRAD_TICKERS] + config.CRYPTO_SYMBOLS
 ASSET_CLASS = config.ASSET_CLASS
 CLASS_ORDER = config.CLASSES + ["all"]   # "all" = every asset together
@@ -198,7 +201,8 @@ def by_year_figure(res_year: pd.DataFrame, path, title: str, benchmark: str = BE
 
     ink, muted, grid, surface = "#1f2328", "#5c6370", "#e4e3df", "#fcfcfb"
     style = {"garch": ("#2a78d6", "o"), "lasso": ("#eb6834", "s"), "ridge": ("#1baf7a", "D"),
-             "rf": ("#eda100", "^"), "lgbm": ("#e87ba4", "v"), "garch_raw": ("#008300", "P")}
+             "rf": ("#eda100", "^"), "lgbm": ("#e87ba4", "v"), "garch_raw": ("#008300", "P"),
+             "mlp": ("#6250d6", "X"), "lstm": ("#e34948", "*")}
     models = [m for m in style if m in set(res_year["model"])]
     classes = [c for c in CLASS_ORDER if c in set(res_year["asset_class"])]
     horizons = sorted(res_year["h"].unique())
@@ -257,8 +261,57 @@ def _table(sub: pd.DataFrame, index: str, order: list[str]) -> pd.DataFrame:
                .reindex(index=rows, columns=models))
 
 
-def analyze(target: str) -> None:
-    preds = pd.read_parquet(config.RESULTS / f"predictions_{target}.parquet")
+def load_predictions(name: str, bias_correct: bool = False) -> pd.DataFrame:
+    """predictions_<name>.parquet plus the network files of that run (results/nn/)."""
+    parts = []
+    main = config.RESULTS / f"predictions_{name}.parquet"
+    if main.exists():
+        parts.append(pd.read_parquet(main))
+    for m in NN_KINDS:
+        for p in sorted((config.RESULTS / "nn").glob(f"predictions_{name}_{m}_h*.parquet")):
+            parts.append(pd.read_parquet(p).drop(columns="params", errors="ignore"))
+    if not parts:
+        raise FileNotFoundError(f"no predictions for {name}")
+    preds = pd.concat(parts)
+    return apply_bias_correction(preds) if bias_correct else preds
+
+
+def apply_bias_correction(preds: pd.DataFrame) -> pd.DataFrame:
+    """Shift every model's log forecast by a constant learned from its own past errors.
+
+    Models fitted by least squares on log variance forecast E[log v], which lies
+    below log E[v] (Jensen); QLIKE punishes forecasts that are too low, so such
+    models lose QLIKE through their scale alone. A network trained on QLIKE learns
+    the right scale itself, so without this correction the comparison is unfair.
+
+    For a log forecast, the constant c that minimises QLIKE is log(mean(exp(e))),
+    with e = y_true - y_pred. For each model, asset and horizon, the c used in test
+    year Y comes from that model's own out-of-sample errors in the years before Y,
+    without the last h days (their targets reach into Y): no look-ahead. The first
+    test year of every asset has no past errors, so it is left out of the
+    bias-corrected comparison, for every model alike.
+    """
+    out = []
+    for _, g in preds.groupby(["model", "asset", "h"], sort=False):
+        g = g.sort_index()
+        h = int(g["h"].iloc[0])
+        e = np.clip((g["y_true"] - g["y_pred"]).to_numpy(), -20, 20)
+        years = g["year"].to_numpy()
+        shift = np.full(len(g), np.nan)
+        for y in np.unique(years):
+            past = np.flatnonzero(years < y)
+            past = past[:max(0, len(past) - h)]
+            if len(past):
+                shift[years == y] = np.log(np.mean(np.exp(e[past])))
+        g = g.assign(y_pred=g["y_pred"] + shift)
+        out.append(g[np.isfinite(shift)])
+    return pd.concat(out)
+
+
+def analyze(target: str, bias_correct: bool = False) -> None:
+    preds = load_predictions(target, bias_correct)
+    title_note = ", bias-corrected" if bias_correct else ""
+    target = target + ("_bc" if bias_correct else "")      # output names
     res = compare(preds)
     res_cls = compare_classes(preds)
     res.to_csv(config.RESULTS / f"analysis_{target}.csv", index=False)
@@ -267,7 +320,7 @@ def analyze(target: str) -> None:
     fig_dir = config.RESULTS / "figures"
     fig_dir.mkdir(parents=True, exist_ok=True)
     heatmap(res, fig_dir / f"qlike_vs_har_{target}.png",
-            f"QLIKE relative to HAR (below 1 = better), target = {target}")
+            f"QLIKE relative to HAR (below 1 = better), target = {target}{title_note}")
 
     print(f"\n=== target = {target}: QLIKE relative to HAR (below 1 = better) ===")
     for h in sorted(res["h"].unique()):
@@ -284,7 +337,7 @@ def analyze(target: str) -> None:
     res_year.to_csv(config.RESULTS / f"analysis_year_{target}.csv", index=False)
     res_regime.to_csv(config.RESULTS / f"analysis_regime_{target}.csv", index=False)
     by_year_figure(res_year, fig_dir / f"ratio_by_year_{target}.png",
-                   f"QLIKE relative to HAR per test year (below 1 = better), target = {target}")
+                   f"QLIKE relative to HAR per test year (below 1 = better), target = {target}{title_note}")
 
     print(f"\n--- per volatility regime (from HAR's own forecast), per asset class ---")
     for h in sorted(res_regime["h"].unique()):
@@ -293,13 +346,14 @@ def analyze(target: str) -> None:
         order = [f"{c} / {r}" for c in CLASS_ORDER for r in REGIMES]
         print(f"\nh = {h}\n{_table(sub, 'row', order).to_string()}")
 
-    print(f"\n--- per test year, per asset class: LightGBM | Ridge ---")
+    shown = [m for m in ["lgbm", "ridge", "lstm"] if m in set(res_year["model"])]
+    print(f"\n--- per test year, per asset class: {' | '.join(shown)} ---")
     for h in sorted(res_year["h"].unique()):
-        sub = res_year[(res_year["h"] == h) & res_year["model"].isin(["lgbm", "ridge"])]
+        sub = res_year[(res_year["h"] == h) & res_year["model"].isin(shown)]
         cell = sub["ratio"].map("{:.2f}".format) + sub["signif"]
         wide = (sub.assign(cell=cell, col=sub["asset_class"].astype(str) + " " + sub["model"])
                    .pivot(index="year", columns="col", values="cell"))
-        cols = [f"{c} {m}" for c in CLASS_ORDER for m in ["lgbm", "ridge"] if f"{c} {m}" in wide]
+        cols = [f"{c} {m}" for c in CLASS_ORDER for m in shown if f"{c} {m}" in wide]
         print(f"\nh = {h}\n{wide[cols].fillna('').to_string()}")
 
     print(f"\nWritten: analysis_{target}.csv, analysis_class_{target}.csv, "
@@ -307,7 +361,7 @@ def analyze(target: str) -> None:
           f"         figures/qlike_vs_har_{target}.png, figures/ratio_by_year_{target}.png")
 
 
-def compare_runs(name_a: str, name_b: str) -> pd.DataFrame:
+def compare_runs(name_a: str, name_b: str, bias_correct: bool = False) -> pd.DataFrame:
     """Run B against run A, model by model (e.g. without vs with a feature group).
 
     For every model in both runs, per asset class (and all assets) and horizon:
@@ -315,8 +369,10 @@ def compare_runs(name_a: str, name_b: str) -> pd.DataFrame:
     a DM test on the daily losses averaged over the assets of the class.
     Writes results/compare_<A>_vs_<B>.csv.
     """
-    a = pd.read_parquet(config.RESULTS / f"predictions_{name_a}.parquet")
-    b = pd.read_parquet(config.RESULTS / f"predictions_{name_b}.parquet")
+    a = load_predictions(name_a, bias_correct)
+    b = load_predictions(name_b, bias_correct)
+    if bias_correct:
+        name_a, name_b = name_a + "_bc", name_b + "_bc"
     keys = ["asset", "h", "model"]
     # the date is the index (named "date" in real runs); make it an ordinary column
     a, b = (x.rename_axis("date").reset_index() for x in (a, b))
@@ -350,17 +406,20 @@ def main():
                     help="target estimator(s); default: every results/predictions_<target>.parquet")
     ap.add_argument("--compare", nargs=2, metavar=("A", "B"), default=None,
                     help="compare two runs model by model, e.g. --compare parkinson_base parkinson")
+    ap.add_argument("--bias-correct", action="store_true",
+                    help="shift every model's forecasts by a constant learned from its own past "
+                         "errors (see apply_bias_correction); outputs get the suffix _bc")
     args = ap.parse_args()
     pd.set_option("display.width", 140)
     if args.compare:
-        compare_runs(*args.compare)
+        compare_runs(*args.compare, bias_correct=args.bias_correct)
         return
     targets = args.target or sorted(p.stem.removeprefix("predictions_")
                                     for p in config.RESULTS.glob("predictions_*.parquet"))
     if not targets:
         raise SystemExit("No results/predictions_<target>.parquet found; run src.run_experiment first.")
     for target in targets:
-        analyze(target)
+        analyze(target, args.bias_correct)
 
 
 if __name__ == "__main__":
