@@ -34,7 +34,7 @@ Ablation: `python -m src.run_experiment --drop longmem --tag base` runs the ML m
 | `src/download.py`    | yfinance (daily OHLCV) and Binance Vision (1-min klines → daily)                       |
 | `src/targets.py`     | Parkinson, Garman-Klass, realized variance                                             |
 | `src/features.py`    | HAR, long memory, asymmetry, volume, overnight, order flow, VIX, implied vol, calendar |
-| `src/models.py`      | Naive, GARCH(1,1), HAR, Lasso, Ridge, Random forest, LightGBM (one interface)          |
+| `src/models.py`      | Naive, GARCH(1,1) calibrated and raw, HAR, Lasso, Ridge, Random forest, LightGBM       |
 | `src/walkforward.py` | Expanding-window yearly folds with an h-day gap                                        |
 | `src/metrics.py`     | MSE, QLIKE, Diebold-Mariano (Newey-West)                                               |
 | `src/analyze.py`     | Every model vs HAR per asset, asset class, test year and regime: QLIKE ratio, DM test  |
@@ -56,4 +56,5 @@ Ablation: `python -m src.run_experiment --drop longmem --tag base` runs the ML m
 - Implied volatility (`log_ivol`): the asset's own option-implied volatility index where one exists (e.g. VXN for QQQ, GVZ for gold, OVX for oil), otherwise its class's (VIX for equity ETFs, MOVE for bonds); other assets get none (every traditional asset still gets the VIX itself as a feature). Days before an index existed are filled with the training median, like any missing feature.
 - Long memory is used for traditional assets only. For crypto, with a few years of history per training window, it made the forecasts significantly worse (ablation: 7–23% higher QLIKE at h = 22), while it helped equities at h = 1.
 - Regimes (RQ3): every test day is labelled calm, normal or turbulent by the tercile of HAR's own forecast for that asset, so the split uses only information known at forecast time.
-- GARCH forecasts close-to-close variance; it is mapped to the range-based target with a linear calibration fitted on training data.
+- GARCH forecasts close-to-close variance, i.e. the full 24 hours from close to close. `garch` maps it to the target with a linear calibration fitted on training data (needed for the range-based targets of traditional assets, which only cover trading hours). `garch_raw` is the same forecast without calibration; it is a fair comparison for the 24-hour targets (close-to-close, Yang-Zhang) and for crypto, which trades around the clock.
+- `--resume` only runs the asset/model/horizon combinations that are not in the predictions file yet, so a model added later can be run on its own: the job script simply fills in what is missing.

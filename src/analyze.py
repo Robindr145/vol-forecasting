@@ -23,7 +23,7 @@ from . import config
 from .metrics import diebold_mariano, qlike_losses
 
 BENCHMARK = "har"
-MODEL_ORDER = ["naive", "garch", "lasso", "ridge", "rf", "lgbm"]
+MODEL_ORDER = ["naive", "garch", "garch_raw", "lasso", "ridge", "rf", "lgbm"]
 ASSET_ORDER = [config.asset_name(t) for t in config.TRAD_TICKERS] + config.CRYPTO_SYMBOLS
 ASSET_CLASS = config.ASSET_CLASS
 CLASS_ORDER = config.CLASSES + ["all"]   # "all" = every asset together
@@ -198,7 +198,7 @@ def by_year_figure(res_year: pd.DataFrame, path, title: str, benchmark: str = BE
 
     ink, muted, grid, surface = "#1f2328", "#5c6370", "#e4e3df", "#fcfcfb"
     style = {"garch": ("#2a78d6", "o"), "lasso": ("#eb6834", "s"), "ridge": ("#1baf7a", "D"),
-             "rf": ("#eda100", "^"), "lgbm": ("#e87ba4", "v")}
+             "rf": ("#eda100", "^"), "lgbm": ("#e87ba4", "v"), "garch_raw": ("#008300", "P")}
     models = [m for m in style if m in set(res_year["model"])]
     classes = [c for c in CLASS_ORDER if c in set(res_year["asset_class"])]
     horizons = sorted(res_year["h"].unique())

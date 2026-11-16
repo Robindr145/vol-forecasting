@@ -8,7 +8,8 @@ Usage:
     python -m src.run_experiment --resume                    # continue a run that was stopped
 
 The predictions file is written after every asset, so a job that hits its time
-limit keeps what it finished; --resume then skips the assets already done.
+limit keeps what it finished; --resume then only runs the asset/model/horizon
+combinations that are not in the file yet (so a new model can be added later).
 
 Writes:
     results/predictions_<target>[_<tag>].parquet   (all out-of-sample forecasts)
@@ -59,29 +60,25 @@ def main():
 
     config.RESULTS.mkdir(exist_ok=True)
     out_path = config.RESULTS / f"predictions_{name}.parquet"
-    all_preds, done = [], set()
+    all_preds, have = [], set()
     if args.resume and out_path.exists():
         old = pd.read_parquet(out_path)
-        # an asset counts as done only if every requested model and horizon is there
-        wanted = {(m, h) for m in args.models for h in args.horizons}
-        for asset, g in old.groupby("asset"):
-            if wanted <= set(zip(g["model"], g["h"])):
-                done.add(asset)
-        all_preds.append(old[old["asset"].isin(done)])   # the rest is redone
-        print(f"Resuming: {len(done)} assets already done: {', '.join(sorted(done))}")
+        all_preds.append(old)
+        have = set(zip(old["asset"], old["model"], old["h"]))
+        print(f"Resuming: {len(have)} asset/model/horizon runs already done")
 
     for asset, df in table.groupby("asset"):
-        if asset in done:
+        todo = [(m, h) for h in args.horizons for m in args.models if (asset, m, h) not in have]
+        if not todo:
             continue
         cls = "crypto" if df["asset_class"].iloc[0] == "crypto" else "traditional"
-        for h in args.horizons:
-            for m in args.models:
-                t0 = time.time()
-                p = run_walkforward(df, MODELS[m], h, config.FIRST_TEST_YEAR[cls])
-                if p.empty:
-                    continue
-                all_preds.append(p.assign(model=m, h=h))
-                print(f"{asset:8s} h={h:2d} {m:6s} {len(p):5d} preds  {time.time()-t0:5.1f}s")
+        for m, h in todo:
+            t0 = time.time()
+            p = run_walkforward(df, MODELS[m], h, config.FIRST_TEST_YEAR[cls])
+            if p.empty:
+                continue
+            all_preds.append(p.assign(model=m, h=h))
+            print(f"{asset:8s} h={h:2d} {m:9s} {len(p):5d} preds  {time.time()-t0:5.1f}s")
         # save after every asset, so a stopped job keeps its work (see --resume)
         if all_preds:
             pd.concat(all_preds).to_parquet(out_path)

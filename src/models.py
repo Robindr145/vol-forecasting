@@ -254,4 +254,25 @@ class GARCH:
         return calib.predict(gt)
 
 
-MODELS = {m.name: m for m in [Naive, GARCH, HAR, Lasso, Ridge, RandomForest, LightGBM]}
+class GARCHRaw(GARCH):
+    """The same GARCH(1,1) forecast, but WITHOUT the calibration.
+
+    GARCH forecasts the variance of close-to-close returns, which covers the full
+    24 hours from one close to the next. That is directly comparable to targets
+    that also cover 24 hours: close-to-close and Yang-Zhang (which adds the
+    overnight move), and every target for crypto, which trades around the clock.
+    For the range-based targets of traditional assets (trading hours only) the
+    raw forecast is too high by design; there only the calibrated `garch` is fair.
+    Comparing `garch` and `garch_raw` shows how much of GARCH's gap to HAR is
+    the scale difference and how much is the model.
+    """
+    name = "garch_raw"
+
+    def predict(self, test, context=None):
+        history = context if context is not None else self.train
+        g = self._forecasts(pd.concat([history, test]))
+        fallback = g.reindex(self.train.index).mean()
+        return g.reindex(test.index).ffill().fillna(fallback).to_numpy()
+
+
+MODELS = {m.name: m for m in [Naive, GARCH, GARCHRaw, HAR, Lasso, Ridge, RandomForest, LightGBM]}
