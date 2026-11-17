@@ -121,10 +121,13 @@ class HAR(_Sklearn):
 from .targets import ESTIMATORS
 
 ALL_FEATURES = ["har_d", "har_w", "har_m", "neg_ret", "har_d_down", "rel_volume",
-                "rel_dollar_volume", "overnight", "rel_trades", "taker_buy_share", "log_vix", "dow"] + \
+                "overnight", "rel_trades", "taker_buy_share", "log_vix", "dow"] + \
                [f"est_{name}" for name in ESTIMATORS] + \
                ["gap_q", "gap_y", "gap_ewm63", "gap_ewm250"] + \
-               ["log_ivol"]                                  # implied volatility (features.py)
+               ["log_ivol"] + \
+               ["rv_d", "rv_w", "us_d", "us_w", "btc_d", "btc_w"]   # see features.FEATURE_GROUPS
+# The linear models get the day of the week as 0/1 columns instead of a number.
+LINEAR_FEATURES = [c for c in ALL_FEATURES if c != "dow"] + [f"dow_{d}" for d in range(1, 7)]
 # Columns that are entirely NaN for an asset (e.g. the target's own est_ column,
 # or log_vix for crypto) are dropped automatically in _Sklearn.fit.
 
@@ -134,7 +137,7 @@ class Lasso(_Sklearn):
     The penalty strength alpha is tuned with the same validation blocks and QLIKE
     as the tree models, so every model is chosen by the same rule."""
     name = "lasso"
-    features = ALL_FEATURES
+    features = LINEAR_FEATURES
     grid = [{"alpha": float(a)} for a in np.logspace(-4, 0, 13)]
 
     def make(self, alpha=1e-3):
@@ -144,7 +147,7 @@ class Lasso(_Sklearn):
 class Ridge(_Sklearn):
     """Linear regression on all features with an L2 penalty (shrinks all weights)."""
     name = "ridge"
-    features = ALL_FEATURES
+    features = LINEAR_FEATURES
     grid = [{"alpha": float(a)} for a in np.logspace(-3, 4, 15)]
 
     def make(self, alpha=1.0):

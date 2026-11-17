@@ -1,0 +1,29 @@
+#!/bin/bash
+#PBS -l nodes=1:ppn=16
+#PBS -l mem=32gb
+#PBS -l walltime=12:00:00
+# Generic job: runs `python -m src.run_experiment <ARGS> --resume`.
+# Submitted by hpc/submit.sh; arguments are passed with ':' instead of spaces
+# (qsub -v cannot carry spaces), e.g. ARGS=--target:garman_klass:--models:mlp
+# PRE (optional) runs first, once per job name: one or more run_experiment calls
+# separated by '+', e.g. two --forget's.
+# VENV (optional) = the venv of the cluster (default: skiddo's).
+
+module load Python/3.11.5-GCCcore-13.2.0
+cd $PBS_O_WORKDIR
+source ${VENV:-$VSC_SCRATCH/venv_skiddo}/bin/activate
+
+export OMP_NUM_THREADS=${PBS_NP:-16}
+export LOKY_MAX_CPU_COUNT=${PBS_NP:-16}
+export PYTHONUNBUFFERED=1
+
+if [ -n "$PRE" ] && [ ! -e "results/.done_${PBS_JOBNAME}_pre" ]; then
+    IFS='+' read -ra CALLS <<< "$PRE"
+    for call in "${CALLS[@]}"; do
+        python -m src.run_experiment ${call//:/ } || exit 1
+    done
+    touch "results/.done_${PBS_JOBNAME}_pre"    # the next job of the chain skips PRE
+fi
+python -m src.run_experiment ${ARGS//:/ } --resume
+
+deactivate

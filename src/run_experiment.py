@@ -6,18 +6,20 @@ Usage:
     python -m src.run_experiment --drop longmem --tag base   # ablation: ML models without a feature group
     python -m src.run_experiment --classes bond fx           # only some asset classes (or --assets SPY TLT)
     python -m src.run_experiment --resume                    # continue a run that was stopped
-    python -m src.run_experiment --models mlp lstm --resume  # the neural networks (src/nn.py)
+    python -m src.run_experiment --models ridge_pool lgbm_pool mlp lstm --resume   # pooled models
+    python -m src.run_experiment --forget --classes intl crypto   # redo those classes on the next --resume
 
 The predictions file is written after every asset, so a job that hits its time
 limit keeps what it finished; --resume then only runs the asset/model/horizon
 combinations that are not in the file yet (so a new model can be added later).
 
-The neural networks (mlp, lstm) are trained on all selected assets together
-and are not in the default model list: ask for them with --models. They write
-results/nn/predictions_<target>[_<tag>]_<model>_h<h>.parquet (one file per
+The pooled models (ridge_pool, lgbm_pool, mlp, lstm; src/pooled.py) are trained
+on all selected assets together and are not in the default model list: ask for
+them with --models. They write
+results/pooled/predictions_<target>[_<tag>]_<model>_h<h>.parquet (one file per
 model and horizon, so they can run as parallel jobs), saved after every test
 year and resumed per year; the chosen hyperparameters go to the matching
-results/nn/tuning_...json.
+results/pooled/tuning_...json.
 
 Writes:
     results/predictions_<target>[_<tag>].parquet   (all out-of-sample forecasts)
@@ -32,24 +34,24 @@ from . import config
 from .features import FEATURE_GROUPS
 from .metrics import summarize
 from .models import MODELS
-from .nn import NN_KINDS
+from .pooled import POOLED_KINDS
 from .walkforward import run_walkforward
 
 
-def nn_path(name, model, h, kind="predictions"):
-    """Neural networks get one file per model and horizon (results/nn/), so the
-    six network runs of a target can run as separate jobs at the same time.
-    analyze.load_predictions merges them with predictions_<name>.parquet."""
+def pooled_path(name, model, h, kind="predictions"):
+    """Pooled models get one file per model and horizon (results/pooled/), so
+    their runs can be separate jobs at the same time. analyze.load_predictions
+    merges them with predictions_<name>.parquet."""
     ext = "json" if kind == "tuning" else "parquet"
-    return config.RESULTS / "nn" / f"{kind}_{name}_{model}_h{h}.{ext}"
+    return config.RESULTS / "pooled" / f"{kind}_{name}_{model}_h{h}.{ext}"
 
 
-def run_networks(args, table, name, models):
-    from .nn import run_nn_walkforward
-    (config.RESULTS / "nn").mkdir(parents=True, exist_ok=True)
+def run_pooled(args, table, name, models):
+    from .pooled import run_pooled_walkforward
+    (config.RESULTS / "pooled").mkdir(parents=True, exist_ok=True)
     for m in models:
         for h in args.horizons:
-            path = nn_path(name, m, h)
+            path = pooled_path(name, m, h)
             parts = [pd.read_parquet(path)] if args.resume and path.exists() else []
             done = set(parts[0]["year"]) if parts else set()
             if done:
@@ -59,17 +61,40 @@ def run_networks(args, table, name, models):
                 parts.append(frame.assign(model=m, h=h))
                 pd.concat(parts).to_parquet(path)       # save after every test year
 
-            run_nn_walkforward(table, m, h, dropped_groups=args.drop, done_years=done,
-                               tuning_path=nn_path(name, m, h, "tuning"), on_year=on_year,
-                               n_trials=args.nn_trials, n_seeds=args.nn_seeds)
+            run_pooled_walkforward(table, m, h, dropped_groups=args.drop, done_years=done,
+                                   tuning_path=pooled_path(name, m, h, "tuning"), on_year=on_year,
+                                   n_trials=args.nn_trials, n_seeds=args.nn_seeds)
             if parts:
                 summ = summarize(pd.concat(parts))
                 print(f"\n{m} h={h}: mean QLIKE {summ['qlike'].mean():.4f} over {len(summ)} assets")
 
 
+def forget(args, out_path):
+    """Delete finished runs from the predictions file, so --resume redoes them.
+
+    For when the features of some assets or models changed. --classes / --assets
+    / --models say what to delete (all conditions must hold); e.g.
+        --forget --classes intl crypto      everything for those classes
+        --forget --models lasso ridge       those models for every asset
+    """
+    if not (args.classes or args.assets or args.models_given):
+        raise SystemExit("--forget needs --classes, --assets and/or --models")
+    old = pd.read_parquet(out_path)
+    hit = pd.Series(True, index=range(len(old)))
+    if args.classes:
+        hit &= old["asset"].map(config.ASSET_CLASS).isin(args.classes).to_numpy()
+    if args.assets:
+        hit &= old["asset"].isin(args.assets).to_numpy()
+    if args.models_given:
+        hit &= old["model"].isin(args.models).to_numpy()
+    old[~hit.to_numpy()].to_parquet(out_path)
+    print(f"{out_path.name}: forgot {int(hit.sum())} of {len(old)} rows "
+          f"({old[hit.to_numpy()].groupby('model').size().to_dict()})")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--models", nargs="+", default=list(MODELS), choices=list(MODELS) + NN_KINDS)
+    ap.add_argument("--models", nargs="+", default=None, choices=list(MODELS) + POOLED_KINDS)
     ap.add_argument("--horizons", nargs="+", type=int, default=config.HORIZONS)
     ap.add_argument("--target", default="parkinson")
     ap.add_argument("--features", default=None,
@@ -85,9 +110,14 @@ def main():
                     help=f"Optuna trials per search (default config.NN_TRIALS = {config.NN_TRIALS})")
     ap.add_argument("--nn-seeds", type=int, default=None,
                     help=f"networks per ensemble (default config.NN_SEEDS = {config.NN_SEEDS})")
+    ap.add_argument("--forget", action="store_true",
+                    help="delete the finished runs selected by --classes/--assets/--models from "
+                         "the predictions file and stop (then run again with --resume)")
     ap.add_argument("--tag", default="",
                     help="suffix for the output files, e.g. 'base' -> predictions_<target>_base.parquet")
     args = ap.parse_args()
+    args.models_given = args.models is not None
+    args.models = args.models or list(MODELS)
 
     dropped = {c for g in args.drop for c in FEATURE_GROUPS[g]}
     for cls in MODELS.values():
@@ -104,6 +134,9 @@ def main():
 
     config.RESULTS.mkdir(exist_ok=True)
     out_path = config.RESULTS / f"predictions_{name}.parquet"
+    if args.forget:
+        forget(args, out_path)
+        return
     classic = [m for m in args.models if m in MODELS]
     all_preds, have = [], set()
     # the main file is only touched when classic models are asked for, so a
@@ -133,9 +166,9 @@ def main():
         # save after every asset, so a stopped job keeps its work (see --resume)
         save()
 
-    nn_models = [m for m in args.models if m in NN_KINDS]
-    if nn_models:
-        run_networks(args, table, name, nn_models)
+    pooled = [m for m in args.models if m in POOLED_KINDS]
+    if pooled:
+        run_pooled(args, table, name, pooled)
     if not classic or not all_preds:
         return
     preds = pd.concat(all_preds)

@@ -8,15 +8,18 @@ Usage:
     python -m src.analyze --bias-correct           # same, after a fair scale correction (_bc)
 
 Reads  results/predictions_<target>.parquet       (written by run_experiment.py)
-       results/nn/predictions_<target>_<model>_h<h>.parquet (the networks, if run)
+       results/pooled/predictions_<target>_<model>_h<h>.parquet (pooled models, if run)
 Writes results/analysis_<target>.csv              (per asset: QLIKE, ratio to HAR, DM test)
        results/analysis_class_<target>.csv        (the same per asset class)
        results/analysis_year_<target>.csv         (per asset class and test year)
        results/analysis_regime_<target>.csv       (per asset class and calm/normal/turbulent days)
        results/figures/qlike_vs_har_<target>.png  (heatmap, one panel per horizon)
        results/figures/ratio_by_year_<target>.png (ratio to HAR per test year)
+       results/diagnostics_<target>.csv           (bias, calibration, R2, train vs test)
+       results/mcs_<target>.csv                   (Model Confidence Set per class and horizon)
 """
 import argparse
+import json
 
 import numpy as np
 import pandas as pd
@@ -25,8 +28,9 @@ from . import config
 from .metrics import diebold_mariano, qlike_losses
 
 BENCHMARK = "har"
-MODEL_ORDER = ["naive", "garch", "garch_raw", "lasso", "ridge", "rf", "lgbm", "mlp", "lstm"]
-NN_KINDS = ["mlp", "lstm"]   # as in nn.py (not imported: analyze must not need torch)
+MODEL_ORDER = ["naive", "garch", "garch_raw", "lasso", "ridge", "rf", "lgbm",
+               "ridge_pool", "lgbm_pool", "mlp", "lstm"]
+POOLED_KINDS = ["ridge_pool", "lgbm_pool", "mlp", "lstm"]   # as in pooled.py
 ASSET_ORDER = [config.asset_name(t) for t in config.TRAD_TICKERS] + config.CRYPTO_SYMBOLS
 ASSET_CLASS = config.ASSET_CLASS
 CLASS_ORDER = config.CLASSES + ["all"]   # "all" = every asset together
@@ -200,9 +204,12 @@ def by_year_figure(res_year: pd.DataFrame, path, title: str, benchmark: str = BE
     import matplotlib.pyplot as plt
 
     ink, muted, grid, surface = "#1f2328", "#5c6370", "#e4e3df", "#fcfcfb"
-    style = {"garch": ("#2a78d6", "o"), "lasso": ("#eb6834", "s"), "ridge": ("#1baf7a", "D"),
-             "rf": ("#eda100", "^"), "lgbm": ("#e87ba4", "v"), "garch_raw": ("#008300", "P"),
-             "mlp": ("#6250d6", "X"), "lstm": ("#e34948", "*")}
+    # colour and marker per model; a pooled model has its per-asset twin's colour, dashed
+    style = {"garch": ("#2a78d6", "o", "-"), "lasso": ("#eb6834", "s", "-"),
+             "ridge": ("#1baf7a", "D", "-"), "rf": ("#eda100", "^", "-"),
+             "lgbm": ("#e87ba4", "v", "-"), "garch_raw": ("#008300", "P", "-"),
+             "ridge_pool": ("#1baf7a", "D", "--"), "lgbm_pool": ("#e87ba4", "v", "--"),
+             "mlp": ("#6250d6", "X", "-"), "lstm": ("#e34948", "*", "-")}
     models = [m for m in style if m in set(res_year["model"])]
     classes = [c for c in CLASS_ORDER if c in set(res_year["asset_class"])]
     horizons = sorted(res_year["h"].unique())
@@ -216,8 +223,8 @@ def by_year_figure(res_year: pd.DataFrame, path, title: str, benchmark: str = BE
             ax.axhline(1.0, color=muted, linewidth=1)
             for m in models:
                 s = sub[sub["model"] == m].sort_values("year")
-                color, marker = style[m]
-                ax.plot(s["year"], s["ratio"], color=color, linewidth=2, label=m)
+                color, marker, dash = style[m]
+                ax.plot(s["year"], s["ratio"], color=color, linewidth=2, linestyle=dash, label=m)
                 signif = s["dm_p"] < 0.05
                 ax.scatter(s["year"][signif], s["ratio"][signif], color=color, marker=marker,
                            s=40, zorder=3, edgecolors=color, linewidths=1.5)
@@ -241,7 +248,8 @@ def by_year_figure(res_year: pd.DataFrame, path, title: str, benchmark: str = BE
     for ax in axes.flat:
         ax.set_yticks(ticks, [f"{t:g}" for t in ticks])
         ax.yaxis.set_minor_locator(matplotlib.ticker.NullLocator())
-    handles = [plt.Line2D([], [], color=style[m][0], marker=style[m][1], linewidth=2, label=m) for m in models]
+    handles = [plt.Line2D([], [], color=style[m][0], marker=style[m][1], linestyle=style[m][2],
+                          linewidth=2, label=m) for m in models]
     fig.legend(handles=handles, loc="upper center", ncol=len(models), frameon=False,
                bbox_to_anchor=(0.5, 0.955), fontsize=9, labelcolor=ink)
     fig.suptitle(title, fontsize=12, color=ink)
@@ -262,18 +270,91 @@ def _table(sub: pd.DataFrame, index: str, order: list[str]) -> pd.DataFrame:
 
 
 def load_predictions(name: str, bias_correct: bool = False) -> pd.DataFrame:
-    """predictions_<name>.parquet plus the network files of that run (results/nn/)."""
+    """predictions_<name>.parquet plus the pooled-model files of that run (results/pooled/)."""
     parts = []
     main = config.RESULTS / f"predictions_{name}.parquet"
     if main.exists():
         parts.append(pd.read_parquet(main))
-    for m in NN_KINDS:
-        for p in sorted((config.RESULTS / "nn").glob(f"predictions_{name}_{m}_h*.parquet")):
-            parts.append(pd.read_parquet(p).drop(columns="params", errors="ignore"))
+    for m in POOLED_KINDS:
+        for p in sorted((config.RESULTS / "pooled").glob(f"predictions_{name}_{m}_h*.parquet")):
+            parts.append(pd.read_parquet(p))
     if not parts:
         raise FileNotFoundError(f"no predictions for {name}")
     preds = pd.concat(parts)
     return apply_bias_correction(preds) if bias_correct else preds
+
+
+def diagnostics(preds: pd.DataFrame) -> pd.DataFrame:
+    """Does a model learn enough, and does it overfit? One row per model and horizon.
+
+    Per asset, then averaged over assets (so level differences between assets
+    do not count as skill):
+    - bias: mean of (true - forecast) in log variance; above 0 = forecasts too low.
+      A model with the QLIKE-optimal scale has a NEGATIVE bias in logs (its log
+      forecast is log E[v], above E[log v]); compare models on qlike_scaled.
+    - slope: of the regression true = a + slope * forecast (Mincer-Zarnowitz).
+      1 is ideal; below 1 = the forecasts move too much (overfitting), above 1 =
+      too little (underfitting).
+    - r2: share of the variation of the target around the asset's own test mean
+      that the forecast explains.
+    - qlike, and qlike_scaled: QLIKE if the model's scale had been perfect (best
+      constant shift per asset, known only afterwards). The difference is what
+      the model loses through its scale alone.
+    For the pooled models also train / validation QLIKE (relative to the asset's
+    level, from the run): train far below validation and test = overfitting.
+    Compare these within a model only: Ridge and LightGBM are fitted on MSE, so
+    their QLIKE includes the scale loss that a network trained on QLIKE avoids.
+    """
+    rows = []
+    for (model, h), g in preds.groupby(["model", "h"]):
+        per = []
+        for _, a in g.groupby("asset"):
+            y, f = a["y_true"].to_numpy(), a["y_pred"].to_numpy()
+            if len(y) < 50 or np.std(f) == 0:
+                continue
+            e = np.clip(y - f, -20, 20)
+            slope = np.cov(y, f)[0, 1] / np.var(f, ddof=1)
+            per.append({"bias": e.mean(), "slope": slope,
+                        "r2": 1 - np.sum((y - f) ** 2) / np.sum((y - y.mean()) ** 2),
+                        "qlike": np.mean(np.exp(e) - e - 1),
+                        "qlike_scaled": np.log(np.mean(np.exp(e))) - e.mean()})
+        row = {"model": model, "h": h, "assets": len(per), **pd.DataFrame(per).mean().to_dict()}
+        if "params" in g and model in POOLED_KINDS:
+            info = g.drop_duplicates("year")["params"].map(json.loads)
+            row["train_qlike"] = info.map(lambda d: d.get("train_qlike", np.nan)).mean()
+            row["val_qlike"] = info.map(lambda d: d.get("val_qlike", np.nan)).mean()
+        rows.append(row)
+    out = pd.DataFrame(rows)
+    order = {m: i for i, m in enumerate(["har"] + MODEL_ORDER)}
+    return out.sort_values(["h", "model"], key=lambda c: c.map(order) if c.name == "model" else c)
+
+
+def model_confidence_set(preds: pd.DataFrame, size: float = 0.10, reps: int = 1000) -> pd.DataFrame:
+    """Model Confidence Set (Hansen, Lunde & Nason, 2011) per asset class and horizon.
+
+    Instead of testing every model against HAR, the MCS asks: which models can
+    NOT be distinguished from the best one? It removes models that are
+    significantly worse, one by one, with a block bootstrap, until the rest are
+    statistically equal. The result is the set that contains the best model
+    with 90% confidence; it handles the many-comparisons problem in one test.
+    Losses: daily QLIKE averaged over the assets of the class, on the days
+    every model has a forecast.
+    """
+    from arch.bootstrap import MCS
+    preds = _with_all(preds.assign(loss=qlike_losses(preds["y_true"], preds["y_pred"])))
+    rows = []
+    for (cls, h), g in preds.groupby(["asset_class", "h"]):
+        losses = g.pivot_table(index=g.index, columns="model", values="loss", aggfunc="mean").dropna()
+        if len(losses) < 250 or losses.shape[1] < 2:
+            continue
+        mcs = MCS(losses, size=size, reps=reps, block_size=max(10, 2 * h), method="R", seed=config.SEED)
+        mcs.compute()
+        best = losses.mean().idxmin()
+        for m in losses.columns:
+            rows.append({"asset_class": cls, "h": h, "model": m, "qlike": losses[m].mean(),
+                         "in_set": m in mcs.included, "mcs_p": mcs.pvalues.loc[m, "Pvalue"],
+                         "best": m == best})
+    return pd.DataFrame(rows)
 
 
 def apply_bias_correction(preds: pd.DataFrame) -> pd.DataFrame:
@@ -356,8 +437,23 @@ def analyze(target: str, bias_correct: bool = False) -> None:
         cols = [f"{c} {m}" for c in CLASS_ORDER for m in shown if f"{c} {m}" in wide]
         print(f"\nh = {h}\n{wide[cols].fillna('').to_string()}")
 
+    diag = diagnostics(preds)
+    diag.to_csv(config.RESULTS / f"diagnostics_{target}.csv", index=False)
+    print("\n--- diagnostics (means over assets; see analyze.diagnostics) ---")
+    print(diag.round(3).to_string(index=False))
+
+    mcs = model_confidence_set(preds)
+    mcs.to_csv(config.RESULTS / f"mcs_{target}.csv", index=False)
+    if len(mcs):
+        print("\n--- Model Confidence Set (90%): models that cannot be told apart from the best "
+              "(* = lowest QLIKE) ---")
+        kept = mcs[mcs["in_set"]].assign(name=lambda d: d["model"] + np.where(d["best"], "*", ""))
+        table = kept.groupby(["asset_class", "h"])["name"].apply(", ".join).unstack("h")
+        print(table.reindex([c for c in CLASS_ORDER if c in table.index]).fillna("").to_string())
+
     print(f"\nWritten: analysis_{target}.csv, analysis_class_{target}.csv, "
           f"analysis_year_{target}.csv, analysis_regime_{target}.csv,\n"
+          f"         diagnostics_{target}.csv, mcs_{target}.csv,\n"
           f"         figures/qlike_vs_har_{target}.png, figures/ratio_by_year_{target}.png")
 
 
@@ -390,12 +486,22 @@ def compare_runs(name_a: str, name_b: str, bias_correct: bool = False) -> pd.Dat
                      "qlike_a": daily["loss_a"].mean(), "qlike_b": daily["loss_b"].mean(),
                      "ratio": daily["loss_b"].mean() / daily["loss_a"].mean(),
                      "dm_stat": stat, "dm_p": p})
+    assets = sorted(both["asset"].unique())
+    if len(assets) <= 15:      # few assets (e.g. one class): also per asset
+        for (asset, h, model), g in both[both["asset_class"] != "all"].groupby(["asset", "h", "model"]):
+            if np.allclose(g["loss_a"], g["loss_b"]):
+                continue
+            stat, p = diebold_mariano(g["loss_b"], g["loss_a"], h)
+            rows.append({"asset_class": asset, "h": h, "model": model, "days": len(g),
+                         "qlike_a": g["loss_a"].mean(), "qlike_b": g["loss_b"].mean(),
+                         "ratio": g["loss_b"].mean() / g["loss_a"].mean(), "dm_stat": stat, "dm_p": p})
     res = _with_stars(pd.DataFrame(rows))
     res.to_csv(config.RESULTS / f"compare_{name_a}_vs_{name_b}.csv", index=False)
 
     print(f"\n=== {name_b} relative to {name_a}: QLIKE ratio (below 1 = {name_b} better) ===")
     for h in sorted(res["h"].unique()):
-        print(f"\nh = {h}\n{_table(res[res['h'] == h], 'asset_class', CLASS_ORDER).to_string()}")
+        order = CLASS_ORDER + (assets if len(assets) <= 15 else [])
+        print(f"\nh = {h}\n{_table(res[res['h'] == h], 'asset_class', order).to_string()}")
     print(f"\nWritten: compare_{name_a}_vs_{name_b}.csv")
     return res
 
@@ -403,7 +509,7 @@ def compare_runs(name_a: str, name_b: str, bias_correct: bool = False) -> pd.Dat
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", nargs="+", default=None,
-                    help="target estimator(s); default: every results/predictions_<target>.parquet")
+                    help="target estimator(s) or run name(s); default: every target with a main run")
     ap.add_argument("--compare", nargs=2, metavar=("A", "B"), default=None,
                     help="compare two runs model by model, e.g. --compare parkinson_base parkinson")
     ap.add_argument("--bias-correct", action="store_true",
@@ -414,8 +520,11 @@ def main():
     if args.compare:
         compare_runs(*args.compare, bias_correct=args.bias_correct)
         return
-    targets = args.target or sorted(p.stem.removeprefix("predictions_")
-                                    for p in config.RESULTS.glob("predictions_*.parquet"))
+    # default: the main run of every target (ablation runs, e.g. *_no_market, have no
+    # HAR and are compared with --compare)
+    from .targets import ESTIMATORS
+    targets = args.target or [t for t in ESTIMATORS
+                               if (config.RESULTS / f"predictions_{t}.parquet").exists()]
     if not targets:
         raise SystemExit("No results/predictions_<target>.parquet found; run src.run_experiment first.")
     for target in targets:

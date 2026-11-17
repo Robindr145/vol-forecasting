@@ -102,6 +102,10 @@ CRYPTO_START = "2017-08"  # first month (YYYY-MM)
 CRYPTO_END = "2025-12"    # last month (YYYY-MM)
 BINANCE_BASE = "https://data.binance.vision/data/spot/monthly/klines"
 
+# Leading markets for the spillover features (features.build_all)
+US_MARKET = "SPY"
+CRYPTO_MARKET = "BTCUSDT"
+
 ASSET_CLASS = {**{t.replace("^", ""): c for t, c in TRAD_TICKERS.items()},
                **{s: "crypto" for s in CRYPTO_SYMBOLS}}
 CLASSES = ["equity", "stock", "intl", "bond", "commodity", "fx", "crypto"]

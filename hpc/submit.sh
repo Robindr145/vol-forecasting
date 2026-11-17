@@ -1,0 +1,84 @@
+#!/bin/bash
+# Submit all HPC work of one part with one command (run from the repo folder):
+#
+#   hpc/submit.sh redo     <targets...>   new features: redo intl + crypto (all models)
+#                                          and Lasso/Ridge (all assets)          CPU
+#   hpc/submit.sh pooled   <target>       pooled Ridge and LightGBM, 3 horizons    CPU
+#   hpc/submit.sh mlp      <target>       MLP, 3 horizons                          CPU
+#   hpc/submit.sh lstm     <target>       LSTM, 3 horizons                         GPU (accelgor)
+#   hpc/submit.sh ablation <target>       feature-group ablations (Ridge, LightGBM)
+#                                          + long memory for crypto               CPU
+#
+# Every run is a chain of jobs of 12 h: the next one starts when the previous one
+# ends and continues where it stopped (--resume); a job with nothing left to do
+# ends in seconds. Every run writes its own files, so all chains can run at once.
+# Robustness targets only cover 45 assets: CLASSES below is added automatically.
+set -e
+cd "$(dirname "$0")/.."
+type module &>/dev/null || source /etc/profile >/dev/null 2>&1 || true
+part=$1; shift
+ROBUST="rogers_satchell yang_zhang close_to_close"
+CLS_ROBUST="--classes:equity:bond:commodity:fx:crypto"
+
+chain () {  # chain <name> <n jobs> <qsub resource options> -- <ARGS> [PRE]
+    local name=$1 n=$2 res=$3 args=$4 pre=$5 prev="" id vars
+    vars="ARGS=$args${pre:+,PRE=$pre}${VENV:+,VENV=$VENV}"
+    for i in $(seq 1 $n); do
+        id=$(qsub -N "$name" $res ${prev:+-W depend=afterany:$prev} -v "$vars" hpc/run_job.pbs)
+        prev=$id
+    done
+    echo "$name: $n jobs, last $id"
+}
+classes () { [[ " $ROBUST " == *" $1 "* ]] && echo ":$CLS_ROBUST" || true; }
+CPU="-l nodes=1:ppn=16 -l mem=32gb -l walltime=12:00:00"
+GPU="-l nodes=1:ppn=quarter:gpus=1 -l mem=64gb -l walltime=12:00:00"
+
+case $part in
+  redo)
+    module swap cluster/skiddo
+    for t in "$@"; do
+      # first job: forget intl + crypto (all models) and Lasso/Ridge (all assets);
+      # then --resume recomputes exactly those
+      chain "redo_$t" 2 "$CPU" "--target:$t$(classes $t)" \
+            "--target:$t:--forget:--classes:intl:crypto+--target:$t:--forget:--models:lasso:ridge"
+    done ;;
+  pooled)
+    module swap cluster/skiddo
+    for m in ridge_pool lgbm_pool; do
+      for h in 1 5 22; do
+        chain "${m}_$1_$h" 2 "$CPU" "--target:$1:--models:$m:--horizons:$h$(classes $1)"
+      done
+    done ;;
+  mlp)
+    module swap cluster/skiddo
+    for h in 1 5 22; do
+      chain "mlp_$1_$h" 2 "$CPU" "--target:$1:--models:mlp:--horizons:$h$(classes $1)"
+    done ;;
+  lstm)
+    module swap cluster/accelgor
+    VENV=${VENV:-$VSC_SCRATCH/venv_accelgor}
+    for h in 1 5 22; do
+      chain "lstm_$1_$h" 3 "$GPU" "--target:$1:--models:lstm:--horizons:$h$(classes $1)"
+    done ;;
+  ablation)
+    module swap cluster/skiddo
+    # bundles of feature groups (src/features.py FEATURE_GROUPS) left out of Ridge and LightGBM
+    declare -A BUNDLES=(
+      [no_market]="vix:ivol:spillover"        # what other markets / options say
+      [no_activity]="volume:orderflow"         # trading activity
+      [no_measures]="estimators:rv"            # the other volatility measurements of today
+      [no_asym]="asym"                         # leverage effect
+      [no_longmem]="longmem"                   # memory beyond a month
+      [no_session]="overnight:calendar"        # overnight gap, day of the week
+    )
+    for tag in "${!BUNDLES[@]}"; do
+      chain "abl_${tag}_$1" 2 "$CPU" \
+            "--target:$1:--models:ridge:lgbm:--drop:${BUNDLES[$tag]}:--tag:$tag$(classes $1)"
+    done
+    # long memory also for crypto (features_<target>_cryptolm.parquet, crypto only)
+    chain "abl_cryptolm_$1" 1 "$CPU" \
+          "--target:$1:--features:data/processed/features_$1_cryptolm.parquet:--classes:crypto:--models:lasso:ridge:rf:lgbm:--tag:cryptolm" ;;
+  *)
+    sed -n '2,18p' "$0"; exit 1 ;;
+esac
+squeue --me
