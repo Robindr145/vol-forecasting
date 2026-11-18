@@ -79,6 +79,10 @@ def forget(args, out_path):
     """
     if not (args.classes or args.assets or args.models_given):
         raise SystemExit("--forget needs --classes, --assets and/or --models")
+    if not out_path.exists():
+        # nothing computed yet for this run: nothing to forget, --resume computes everything
+        print(f"{out_path.name}: not found, nothing to forget")
+        return
     old = pd.read_parquet(out_path)
     hit = pd.Series(True, index=range(len(old)))
     if args.classes:
