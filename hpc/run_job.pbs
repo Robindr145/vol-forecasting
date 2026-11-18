@@ -25,5 +25,7 @@ if [ -n "$PRE" ] && [ ! -e "results/.done_${PBS_JOBNAME}_pre" ]; then
     touch "results/.done_${PBS_JOBNAME}_pre"    # the next job of the chain skips PRE
 fi
 python -m src.run_experiment ${ARGS//:/ } --resume
+status=$?           # exit with Python's status, so a crash shows as FAILED in sacct
 
 deactivate
+exit $status
