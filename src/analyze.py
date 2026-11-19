@@ -281,7 +281,27 @@ def load_predictions(name: str, bias_correct: bool = False) -> pd.DataFrame:
     if not parts:
         raise FileNotFoundError(f"no predictions for {name}")
     preds = pd.concat(parts)
-    return apply_bias_correction(preds) if bias_correct else preds
+    if bias_correct:
+        preds = apply_bias_correction(preds)
+    return _common_rows(preds)
+
+
+def _common_rows(preds: pd.DataFrame) -> pd.DataFrame:
+    """Keep only the (asset, horizon, day) rows that EVERY model of that horizon forecast.
+
+    The per-asset walk-forward and the pooled one start an asset when it has 500
+    training rows, but count them slightly differently (rows with a target vs rows
+    with a target and har_m), so a pooled model can miss an asset's first test year
+    (FXE 2008, DOGEUSDT 2021). Without this, a class average would mix different
+    days for different models."""
+    date = preds.index.rename("date")
+    per_row = preds.groupby([preds["asset"], preds["h"], date])["model"].transform("size")
+    per_h = preds.groupby("h")["model"].transform("nunique")
+    keep = per_row.to_numpy() == per_h.to_numpy()
+    dropped = int((~keep).sum())
+    if dropped:
+        print(f"(left out {dropped} forecasts on days not every model forecast)")
+    return preds[keep]
 
 
 def diagnostics(preds: pd.DataFrame) -> pd.DataFrame:
