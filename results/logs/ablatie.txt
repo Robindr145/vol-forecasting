@@ -1,0 +1,302 @@
+(left out 6968 forecasts on days not every model forecast)
+
+=== garman_klass_no_market relative to garman_klass: QLIKE ratio (below 1 = garman_klass_no_market better) ===
+
+h = 1
+model           ridge      lgbm
+asset_class                    
+equity       1.038***  1.095***
+stock        1.058***  1.048***
+intl         1.010***  1.018***
+bond            1.010  1.043***
+commodity    1.056***  1.013***
+fx              1.024     1.001
+crypto          0.989    1.006*
+all          1.026***  1.038***
+
+h = 5
+model           ridge      lgbm
+asset_class                    
+equity        1.026**  1.074***
+stock        1.050***  1.049***
+intl            1.012     1.018
+bond           1.073*  1.099***
+commodity    1.057***  1.064***
+fx            1.077**   1.040**
+crypto          1.009   0.986**
+all          1.036***  1.037***
+
+h = 22
+model          ridge     lgbm
+asset_class                  
+equity         0.998   1.049*
+stock          1.022    1.016
+intl           1.010    1.005
+bond          1.172*    1.092
+commodity    1.043**   0.974*
+fx           1.215**  0.951**
+crypto         0.980    0.997
+all           1.045*    1.026
+
+Written: compare_garman_klass_vs_garman_klass_no_market.csv
+(left out 6968 forecasts on days not every model forecast)
+
+=== garman_klass_no_activity relative to garman_klass: QLIKE ratio (below 1 = garman_klass_no_activity better) ===
+
+h = 1
+model           ridge      lgbm
+asset_class                    
+equity       1.007***  1.021***
+stock        1.007***  1.013***
+intl            0.999     1.000
+bond            1.002     1.001
+commodity     1.001**  0.944***
+fx            0.997**     0.996
+crypto          1.005     0.999
+all             1.000     1.004
+
+h = 5
+model           ridge      lgbm
+asset_class                    
+equity        1.002**     1.001
+stock        0.997***  1.003***
+intl            1.001     0.999
+bond         0.997***     0.999
+commodity    1.008***  1.010***
+fx              0.999     1.007
+crypto         0.990*  0.969***
+all           0.994**   0.993**
+
+h = 22
+model           ridge      lgbm
+asset_class                    
+equity          1.001     1.003
+stock           0.999     0.999
+intl            1.000     0.995
+bond           1.011*   0.985**
+commodity      1.002*    0.967*
+fx              0.993  0.980***
+crypto       0.979***     0.988
+all             0.997  0.994***
+
+Written: compare_garman_klass_vs_garman_klass_no_activity.csv
+(left out 6968 forecasts on days not every model forecast)
+
+=== garman_klass_no_measures relative to garman_klass: QLIKE ratio (below 1 = garman_klass_no_measures better) ===
+
+h = 1
+model           ridge      lgbm
+asset_class                    
+equity          0.999  1.019***
+stock        0.989***  0.994***
+intl         0.996***    1.003*
+bond         1.012***     1.017
+commodity       0.997     0.996
+fx              0.997     0.997
+crypto       1.027***  1.035***
+all            1.006*  1.013***
+
+h = 5
+model           ridge      lgbm
+asset_class                    
+equity       0.992***     1.001
+stock        0.994***     1.002
+intl            0.997     0.999
+bond         1.014***     0.997
+commodity       1.000  1.013***
+fx           1.016***     1.002
+crypto         1.017*  1.044***
+all             1.003   1.011**
+
+h = 22
+model          ridge    lgbm
+asset_class                 
+equity         0.998   1.001
+stock          1.000   1.000
+intl           1.002   0.999
+bond           0.999   1.007
+commodity     1.043*   1.008
+fx             0.998   0.990
+crypto       1.017**  1.015*
+all            1.003   1.003
+
+Written: compare_garman_klass_vs_garman_klass_no_measures.csv
+(left out 6968 forecasts on days not every model forecast)
+
+=== garman_klass_no_asym relative to garman_klass: QLIKE ratio (below 1 = garman_klass_no_asym better) ===
+
+h = 1
+model           ridge      lgbm
+asset_class                    
+equity       1.031***  1.016***
+stock        1.011***     1.006
+intl         1.039***  1.030***
+bond         1.015***    0.980*
+commodity       1.003  0.941***
+fx              1.000   0.989**
+crypto          1.005     1.003
+all          1.016***     1.004
+
+h = 5
+model           ridge      lgbm
+asset_class                    
+equity       1.028***  1.023***
+stock        1.012***  1.009***
+intl         1.039***  1.018***
+bond          1.009**  1.013***
+commodity       1.002  1.006***
+fx           1.012***  1.009***
+crypto          1.000     1.007
+all          1.014***  1.012***
+
+h = 22
+model           ridge      lgbm
+asset_class                    
+equity       1.013***     1.001
+stock         1.007**     1.002
+intl         1.018***    1.010*
+bond           1.003*     0.982
+commodity     1.003**  0.988***
+fx            1.006**     0.985
+crypto         0.992*     0.994
+all           1.006**    0.995*
+
+Written: compare_garman_klass_vs_garman_klass_no_asym.csv
+(left out 6968 forecasts on days not every model forecast)
+
+=== garman_klass_no_longmem relative to garman_klass: QLIKE ratio (below 1 = garman_klass_no_longmem better) ===
+
+h = 1
+model           ridge      lgbm
+asset_class                    
+equity          0.996  1.031***
+stock           1.000     1.001
+intl            0.998   1.005**
+bond         0.950***   0.953**
+commodity    1.015***  0.944***
+fx           0.983***  0.972***
+all           0.993**     0.998
+
+h = 5
+model           ridge      lgbm
+asset_class                    
+equity         0.983*     0.994
+stock          0.983*  0.974***
+intl          0.984**     1.005
+bond         0.802***    0.962*
+commodity    0.968***  0.932***
+fx           0.934***     0.998
+all          0.965***  0.988***
+
+h = 22
+model           ridge      lgbm
+asset_class                    
+equity          0.979  0.954***
+stock           0.968   0.951**
+intl            0.992     0.977
+bond          0.883**    0.949*
+commodity    0.813***  0.937***
+fx           0.462***   0.896**
+all          0.921***  0.960***
+
+Written: compare_garman_klass_vs_garman_klass_no_longmem.csv
+(left out 6968 forecasts on days not every model forecast)
+
+=== garman_klass_no_session relative to garman_klass: QLIKE ratio (below 1 = garman_klass_no_session better) ===
+
+h = 1
+model           ridge      lgbm
+asset_class                    
+equity          1.003  1.008***
+stock          1.003*     1.000
+intl           1.004*  1.011***
+bond         1.022***     0.989
+commodity    1.031***  1.025***
+fx           1.013***     1.006
+crypto          1.016  1.027***
+all          1.023***  1.017***
+
+h = 5
+model           ridge      lgbm
+asset_class                    
+equity          1.000     1.001
+stock           1.000     1.000
+intl            1.002  1.013***
+bond            1.001     0.998
+commodity       1.001     1.003
+fx              0.999    1.005*
+crypto          1.012     1.000
+all          1.025***   1.012**
+
+h = 22
+model           ridge      lgbm
+asset_class                    
+equity          1.000    1.003*
+stock           0.998   0.995**
+intl          1.017**     1.002
+bond            1.000   0.978**
+commodity     1.002**   0.992**
+fx              1.000  0.971***
+crypto       1.002***     1.000
+all          1.003***   0.994**
+
+Written: compare_garman_klass_vs_garman_klass_no_session.csv
+(left out 6968 forecasts on days not every model forecast)
+
+=== garman_klass_cryptolm relative to garman_klass: QLIKE ratio (below 1 = garman_klass_cryptolm better) ===
+
+h = 1
+model           lasso     ridge        rf      lgbm
+asset_class                                        
+crypto       1.037***  1.035***  1.013***  1.021***
+all          1.037***  1.035***  1.013***  1.021***
+ADAUSDT      1.021***  1.024***     0.992     1.000
+BNBUSDT         1.016  0.984***     1.001     1.001
+BTCUSDT         0.998  0.959***     0.991     0.988
+DOGEUSDT     1.151***   1.169**   1.038**     1.001
+ETCUSDT       1.025**  1.038***    1.020*    1.063*
+ETHUSDT       1.019**     1.001     0.993     1.021
+LINKUSDT     1.004***     0.994     1.006     1.028
+LTCUSDT         1.009     0.986     1.002  1.022***
+NEOUSDT         1.007     0.987     1.037     1.019
+TRXUSDT         0.987     0.971     1.009     1.005
+XLMUSDT         1.048     1.065     0.991    1.038*
+XRPUSDT      1.059***  1.081***   1.035**     1.042
+
+h = 5
+model           lasso     ridge        rf      lgbm
+asset_class                                        
+crypto       1.081***  1.087***  1.041***  1.055***
+all          1.081***  1.087***  1.041***  1.055***
+ADAUSDT         0.975     0.984   0.962**   0.933**
+BNBUSDT         1.015     1.019     1.010     0.989
+BTCUSDT         1.001    0.978*     1.002     0.996
+DOGEUSDT     1.393***  1.283***  1.134***  1.181***
+ETCUSDT        1.019*  1.144***     1.024     1.068
+ETHUSDT        1.030*     1.038   1.046**     1.031
+LINKUSDT      1.020**   1.030**    1.081*     1.057
+LTCUSDT         0.972     1.009     1.012     1.009
+NEOUSDT         0.966     0.954     0.997    1.035*
+TRXUSDT         1.032    1.051*     1.024     1.048
+XLMUSDT         1.060     1.091     1.042     1.034
+XRPUSDT      1.075***  1.115***     1.031    1.075*
+
+h = 22
+model           lasso     ridge        rf      lgbm
+asset_class                                        
+crypto       1.076***  1.101***  1.061***  1.094***
+all          1.076***  1.101***  1.061***  1.094***
+ADAUSDT         0.945     0.942     0.985   1.040**
+BNBUSDT         1.038     1.023     0.987     1.046
+BTCUSDT         1.009     1.000    1.046*     1.030
+DOGEUSDT        0.981     0.976     0.979     0.909
+ETCUSDT        1.045*     0.986     1.012    1.110*
+ETHUSDT      1.094***   1.061**  1.071***  1.082***
+LINKUSDT      1.075**   1.077**   1.100**   1.102**
+LTCUSDT         1.036     1.034     0.996     1.071
+NEOUSDT         1.002     0.986     0.988  1.134***
+TRXUSDT      1.396***  1.366***   1.103**     1.225
+XLMUSDT         1.058     1.062     1.053     1.051
+XRPUSDT       1.173**  1.508***  1.333***   1.222**
+
+Written: compare_garman_klass_vs_garman_klass_cryptolm.csv

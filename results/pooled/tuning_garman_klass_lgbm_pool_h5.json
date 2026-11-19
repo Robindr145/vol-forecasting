@@ -1,0 +1,56 @@
+{
+ "lgbm_pool|h=5|2008": {
+  "params": {
+   "num_leaves": 32,
+   "min_child_samples": 100,
+   "reg_lambda": 0.0
+  },
+  "val_qlike": 0.2936109646268474,
+  "rounds": 756
+ },
+ "lgbm_pool|h=5|2011": {
+  "params": {
+   "num_leaves": 4,
+   "min_child_samples": 100,
+   "reg_lambda": 0.0
+  },
+  "val_qlike": 0.22751583080588486,
+  "rounds": 321
+ },
+ "lgbm_pool|h=5|2014": {
+  "params": {
+   "num_leaves": 32,
+   "min_child_samples": 50,
+   "reg_lambda": 0.0
+  },
+  "val_qlike": 0.13353446335641214,
+  "rounds": 171
+ },
+ "lgbm_pool|h=5|2017": {
+  "params": {
+   "num_leaves": 32,
+   "min_child_samples": 100,
+   "reg_lambda": 5.0
+  },
+  "val_qlike": 0.2544372451656853,
+  "rounds": 44
+ },
+ "lgbm_pool|h=5|2020": {
+  "params": {
+   "num_leaves": 32,
+   "min_child_samples": 100,
+   "reg_lambda": 5.0
+  },
+  "val_qlike": 0.21814890695031602,
+  "rounds": 52
+ },
+ "lgbm_pool|h=5|2023": {
+  "params": {
+   "num_leaves": 32,
+   "min_child_samples": 50,
+   "reg_lambda": 5.0
+  },
+  "val_qlike": 0.21234615006792637,
+  "rounds": 225
+ }
+}
