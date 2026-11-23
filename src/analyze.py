@@ -275,6 +275,9 @@ def load_predictions(name: str, bias_correct: bool = False) -> pd.DataFrame:
     main = config.RESULTS / f"predictions_{name}.parquet"
     if main.exists():
         parts.append(pd.read_parquet(main))
+    # a run split over several jobs, e.g. --tag wide-stock, wide-bond, ... -> name "<target>_wide"
+    for p in sorted(config.RESULTS.glob(f"predictions_{name}-*.parquet")):
+        parts.append(pd.read_parquet(p))
     for m in POOLED_KINDS:
         for p in sorted((config.RESULTS / "pooled").glob(f"predictions_{name}_{m}_h*.parquet")):
             parts.append(pd.read_parquet(p))

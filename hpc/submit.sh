@@ -8,6 +8,10 @@
 #   hpc/submit.sh lstm     <target>       LSTM, 3 horizons                         GPU (accelgor)
 #   hpc/submit.sh ablation <target>       feature-group ablations (Ridge, LightGBM)
 #                                          + long memory for crypto               CPU
+#   hpc/submit.sh ablation_pooled <target>  the same bundles + past volatility (no_past)
+#                                          for pooled Ridge/LightGBM and the MLP (h=1) CPU
+#   hpc/submit.sh wide     <target>       Random Forest and LightGBM per asset on
+#                                          their wider grids (run <target>_wide)  CPU
 #
 # Every run is a chain of jobs of 12 h: the next one starts when the previous one
 # ends and continues where it stopped (--resume); a job with nothing left to do
@@ -78,7 +82,35 @@ case $part in
     # long memory also for crypto (features_<target>_cryptolm.parquet, crypto only)
     chain "abl_cryptolm_$1" 1 "$CPU" \
           "--target:$1:--features:data/processed/features_$1_cryptolm.parquet:--classes:crypto:--models:lasso:ridge:rf:lgbm:--tag:cryptolm" ;;
+  ablation_pooled)
+    module swap cluster/skiddo
+    # RQ4 for the best models: the same bundles, plus past volatility itself (no_past),
+    # left out of the pooled Ridge and LightGBM (all horizons) and the MLP (h = 1).
+    # Each bundle writes its own files (tag), so analyze --compare <target> <target>_<tag>
+    # compares them model by model with the full run.
+    declare -A BUNDLES=(
+      [no_market]="vix:ivol:spillover" [no_activity]="volume:orderflow"
+      [no_measures]="estimators:rv" [no_asym]="asym" [no_longmem]="longmem"
+      [no_session]="overnight:calendar" [no_past]="har"
+    )
+    for tag in "${!BUNDLES[@]}"; do
+      chain "ablp_${tag}_$1" 1 "$CPU" \
+            "--target:$1:--models:ridge_pool:lgbm_pool:--drop:${BUNDLES[$tag]}:--tag:$tag$(classes $1)"
+      chain "ablm_${tag}_$1" 2 "$CPU" \
+            "--target:$1:--models:mlp:--horizons:1:--drop:${BUNDLES[$tag]}:--tag:$tag$(classes $1)"
+    done
+    # past volatility also for the per-asset Ridge and LightGBM (the other bundles exist)
+    chain "abl_no_past_$1" 2 "$CPU" "--target:$1:--models:ridge:lgbm:--drop:har:--tag:no_past$(classes $1)" ;;
+  wide)
+    module swap cluster/skiddo
+    # Random Forest and LightGBM per asset on their wider grids, one chain per asset
+    # class (each its own file predictions_<target>_wide-<class>.parquet; analyze reads
+    # them together as run <target>_wide)
+    for c in equity stock intl bond commodity fx crypto; do
+      n=3; [ $c = stock ] && n=4
+      chain "wide_${c}_$1" $n "$CPU" "--target:$1:--models:rf:lgbm:--wide-grid:--classes:$c:--tag:wide-$c"
+    done ;;
   *)
-    sed -n '2,18p' "$0"; exit 1 ;;
+    sed -n '2,22p' "$0"; exit 1 ;;
 esac
 squeue --me

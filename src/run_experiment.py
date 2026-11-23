@@ -117,6 +117,9 @@ def main():
     ap.add_argument("--forget", action="store_true",
                     help="delete the finished runs selected by --classes/--assets/--models from "
                          "the predictions file and stop (then run again with --resume)")
+    ap.add_argument("--wide-grid", action="store_true",
+                    help="tune Random Forest and LightGBM on their wider grids (models.py "
+                         "grid_wide); use with --tag, e.g. --tag wide-stock")
     ap.add_argument("--tag", default="",
                     help="suffix for the output files, e.g. 'base' -> predictions_<target>_base.parquet")
     args = ap.parse_args()
@@ -127,6 +130,10 @@ def main():
     for cls in MODELS.values():
         if cls is not MODELS["har"] and hasattr(cls, "features"):
             cls.features = [c for c in cls.features if c not in dropped]
+    if args.wide_grid:
+        for cls in MODELS.values():
+            if hasattr(cls, "grid_wide"):
+                cls.grid = cls.grid_wide
     name = args.target + (f"_{args.tag}" if args.tag else "")
 
     path = args.features or config.DATA_PROCESSED / f"features_{args.target}.parquet"

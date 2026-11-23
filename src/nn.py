@@ -254,7 +254,8 @@ def tune(kind, data, fit_idx, val_idx, n_trials, seed=config.SEED, start_from=No
     study = optuna.create_study(
         direction="minimize",
         sampler=optuna.samplers.TPESampler(seed=seed),
-        pruner=optuna.pruners.MedianPruner(n_startup_trials=5, n_warmup_steps=3),
+        # no pruning in the first 12 epochs (600 mini-batches): too early to judge
+        pruner=optuna.pruners.MedianPruner(n_startup_trials=5, n_warmup_steps=12),
     )
     if start_from:
         study.enqueue_trial({k: v for k, v in start_from.items() if k != "seq_len" or kind == "lstm"})

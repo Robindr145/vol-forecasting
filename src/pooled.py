@@ -135,7 +135,9 @@ class Year:
 
 
 # ------------------------------------------------------- Ridge and LightGBM
-ALPHAS = [float(a) for a in np.logspace(-2, 5, 15)]
+# ~450,000 rows of correlated inputs: the best penalty can be large; with an upper
+# end of 1e5 the search chose that edge in most years, so the grid now goes to 1e8
+ALPHAS = [float(a) for a in np.logspace(-2, 8, 21)]
 
 
 def _fit_ridge(yr, params, previous, n_trials, n_seeds, log):
@@ -150,13 +152,14 @@ def _fit_ridge(yr, params, previous, n_trials, n_seeds, log):
 
 
 def _fit_lgbm(yr, params, previous, n_trials, n_seeds, log):
-    """Same grid, early stopping and learning rate as the per-asset LightGBM (models.py)."""
+    """Same early stopping and learning rate as the per-asset LightGBM (models.py), with
+    a grid for ~450,000 rows (LightGBM.grid_pooled: up to 256 leaves)."""
     from .models import LightGBM
     helper = LightGBM()
     xf, yf, xv, yv = yr.x[yr.fit], yr.y[yr.fit], yr.x[yr.val], yr.y[yr.val]
     if params is None:
         best = (np.inf, None, None)
-        for p in helper.grid:
+        for p in helper.grid_pooled:
             score, rounds = helper._score(p, xf, yf, xv, yv)
             if score < best[0]:
                 best = (score, p, rounds)

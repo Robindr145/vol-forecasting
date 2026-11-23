@@ -139,8 +139,9 @@ NN_TRIALS = 30            # Optuna trials per hyperparameter search
 NN_RETUNE_EVERY = 3       # years between searches (weights are refitted every year)
 NN_SEEDS = 5              # networks averaged per forecast (more = less noise, slower)
 NN_VAL_FRAC = 0.1         # last share of the training dates: validation / early stopping
-NN_STEPS_PER_EPOCH = 200  # mini-batches per epoch (an "epoch" is a fixed amount of training)
-NN_MAX_EPOCHS = 100       # upper bound; early stopping decides
-NN_PATIENCE = 8           # epochs without improvement before stopping
+NN_STEPS_PER_EPOCH = 50   # mini-batches per epoch (an "epoch" is a fixed amount of training);
+                          # small, so early stopping can stop at a fine grid of training lengths
+NN_MAX_EPOCHS = 400       # upper bound (400 x 50 = 20,000 mini-batches); early stopping decides
+NN_PATIENCE = 20          # epochs (= 1,000 mini-batches) without improvement before stopping
 
 SEED = 42

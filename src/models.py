@@ -164,6 +164,11 @@ class RandomForest(_Sklearn):
             for leaf in (5, 10, 20, 50, 100) for feat in (0.2, 0.33, 0.5, 0.75, 1.0)]
     # More trees only make the average more stable; they barely change which
     # leaf size or max_features is best. So tuning uses fewer, the final fit more.
+    # Wider grid (run_experiment --wide-grid): with the grid above, the per-asset
+    # forests often chose an edge (max_features 0.2 in 55% of the folds).
+    grid_wide = [{"min_samples_leaf": leaf, "max_features": feat}
+                 for leaf in (2, 5, 10, 20, 50, 100, 200, 300)
+                 for feat in (0.1, 0.2, 0.33, 0.5, 1.0)]
     TUNE_TREES, FINAL_TREES = 200, 500
 
     def make(self, n_estimators=FINAL_TREES, min_samples_leaf=20, max_features=0.5):
@@ -193,6 +198,16 @@ class LightGBM(_Sklearn):
     features = ALL_FEATURES
     grid = [{"num_leaves": leaves, "min_child_samples": child, "reg_lambda": lam}
             for leaves in (4, 8, 16, 32) for child in (20, 50, 100) for lam in (0.0, 5.0)]
+    # Wider grid (run_experiment --wide-grid): per asset, num_leaves 4 was chosen in
+    # 54% of the folds and min_child_samples sat on an edge in 73%.
+    grid_wide = [{"num_leaves": leaves, "min_child_samples": child, "reg_lambda": lam}
+                 for leaves in (2, 4, 8, 16, 32, 64) for child in (10, 30, 100, 300)
+                 for lam in (0.0, 5.0)]
+    # Pooled LightGBM (pooled.py): ~450,000 rows support bigger trees; with the
+    # per-asset grid it chose the largest num_leaves (32) in most searches.
+    grid_pooled = [{"num_leaves": leaves, "min_child_samples": child, "reg_lambda": lam}
+                   for leaves in (4, 8, 16, 32, 64, 128, 256) for child in (20, 100, 500)
+                   for lam in (0.0, 5.0)]
     MAX_ROUNDS, PATIENCE = 3000, 100
 
     def make(self, n_estimators=400, num_leaves=15, min_child_samples=30, reg_lambda=0.0):
