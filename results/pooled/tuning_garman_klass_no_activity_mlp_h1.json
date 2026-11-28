@@ -1,0 +1,110 @@
+{
+ "mlp|h=1|2008": {
+  "params": {
+   "lr": 0.0028964422538311327,
+   "weight_decay": 0.00021460086710273782,
+   "dropout": 0.0645783220086633,
+   "batch": 256,
+   "loss": "qlike",
+   "asset_emb": 0,
+   "balance": false,
+   "layers": 3,
+   "hidden": 128,
+   "seq_len": 1
+  },
+  "search": "30 trials in 190s",
+  "val_qlike": 0.434193879365921,
+  "epochs": 29,
+  "nets": 5
+ },
+ "mlp|h=1|2011": {
+  "params": {
+   "lr": 0.0020999017741950587,
+   "weight_decay": 0.0005309716409413205,
+   "dropout": 0.11587239245855806,
+   "batch": 256,
+   "loss": "qlike",
+   "asset_emb": 0,
+   "balance": false,
+   "layers": 1,
+   "hidden": 128,
+   "seq_len": 1
+  },
+  "search": "30 trials in 123s",
+  "val_qlike": 0.3617652654647827,
+  "epochs": 4,
+  "nets": 5
+ },
+ "mlp|h=1|2014": {
+  "params": {
+   "lr": 0.0015713873732486113,
+   "weight_decay": 0.005661849551565171,
+   "dropout": 0.2891778113724152,
+   "batch": 256,
+   "loss": "qlike",
+   "asset_emb": 0,
+   "balance": true,
+   "layers": 3,
+   "hidden": 64,
+   "seq_len": 1
+  },
+  "search": "30 trials in 391s",
+  "val_qlike": 0.3020971715450287,
+  "epochs": 32,
+  "nets": 5
+ },
+ "mlp|h=1|2017": {
+  "params": {
+   "lr": 0.0020758159128693647,
+   "weight_decay": 0.00010054733895133144,
+   "dropout": 0.045984064497812505,
+   "batch": 1024,
+   "loss": "qlike",
+   "asset_emb": 4,
+   "balance": false,
+   "layers": 1,
+   "hidden": 32,
+   "seq_len": 1
+  },
+  "search": "30 trials in 152s",
+  "val_qlike": 0.34889450669288635,
+  "epochs": 69,
+  "nets": 5
+ },
+ "mlp|h=1|2020": {
+  "params": {
+   "lr": 0.0002275957227384777,
+   "weight_decay": 0.06751325846244163,
+   "dropout": 0.3536921123939561,
+   "batch": 256,
+   "loss": "qlike",
+   "asset_emb": 0,
+   "balance": true,
+   "layers": 1,
+   "hidden": 256,
+   "seq_len": 1
+  },
+  "search": "30 trials in 194s",
+  "val_qlike": 0.3501157760620117,
+  "epochs": 53,
+  "nets": 5
+ },
+ "mlp|h=1|2023": {
+  "params": {
+   "lr": 0.0010017108677857491,
+   "weight_decay": 7.451194570246255e-06,
+   "dropout": 0.020071096390618257,
+   "batch": 256,
+   "loss": "qlike",
+   "asset_emb": 8,
+   "balance": false,
+   "layers": 1,
+   "hidden": 32,
+   "seq_len": 1
+  },
+  "search": "30 trials in 156s",
+  "val_qlike": 0.3255828619003296,
+  "epochs": 49,
+  "nets": 5
+ }
+}

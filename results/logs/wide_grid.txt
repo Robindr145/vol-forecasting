@@ -1,0 +1,82 @@
+(left out 6968 forecasts on days not every model forecast)
+
+=== garman_klass_wide relative to garman_klass: QLIKE ratio (below 1 = garman_klass_wide better) ===
+
+h = 1
+model              rf      lgbm
+asset_class                    
+equity          1.001  1.041***
+stock        1.009***  1.007***
+intl         1.020***     1.001
+bond         1.029***  0.933***
+commodity       1.003   0.993**
+fx              1.005     1.004
+crypto          0.991   1.008**
+all          1.009***   1.004**
+
+h = 5
+model              rf      lgbm
+asset_class                    
+equity          0.999  1.028***
+stock         1.004**     1.005
+intl          1.015**     1.000
+bond          0.972**     1.004
+commodity       1.001     0.999
+fx           1.042***     1.011
+crypto          1.001   1.016**
+all             1.001  1.012***
+
+h = 22
+model             rf     lgbm
+asset_class                  
+equity         1.001    1.002
+stock        1.009**    1.003
+intl           1.006    0.994
+bond         1.041**    0.985
+commodity      1.005   1.136*
+fx             1.053  0.905**
+crypto         1.009    0.993
+all          1.014**    0.994
+
+Written: compare_garman_klass_vs_garman_klass_wide.csv
+(left out 6952 forecasts on days not every model forecast)
+
+=== garman_klass_wide_bc relative to garman_klass_bc: QLIKE ratio (below 1 = garman_klass_wide_bc better) ===
+
+h = 1
+model              rf      lgbm
+asset_class                    
+equity       1.009***  1.031***
+stock        1.012***  1.006***
+intl         1.023***     1.002
+bond         1.041***  0.958***
+commodity    1.025***    0.997*
+fx           1.063***     0.995
+crypto          1.005     1.004
+all          1.022***  1.003***
+
+h = 5
+model              rf      lgbm
+asset_class                    
+equity         1.005*  1.022***
+stock        1.006***     1.005
+intl          1.014**     1.001
+bond         0.984***    1.012*
+commodity    1.011***  1.023***
+fx           1.053***   1.022**
+crypto          1.011  1.019***
+all           1.007**  1.012***
+
+h = 22
+model              rf      lgbm
+asset_class                    
+equity          1.006     1.001
+stock        1.012***     1.000
+intl            1.008   0.990**
+bond         1.031***   0.982**
+commodity     1.013**  1.060***
+fx              1.066   0.883**
+crypto       1.025***     0.993
+all          1.018***  0.989***
+
+Written: compare_garman_klass_bc_vs_garman_klass_wide_bc.csv
