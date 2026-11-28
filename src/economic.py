@@ -20,6 +20,10 @@ Two uses of a variance forecast, every model on exactly the same days:
     python -m src.economic                       # target garman_klass, bias-corrected
     python -m src.economic --target parkinson --raw
 
+Forecasts are first kept within 100x (variance) of the realised range seen so far, per
+asset and model, so a single exploding forecast (an unstable GARCH fit) cannot dominate a
+class average; the number of clipped days is printed. Rarely touches the other models.
+
 Writes results/economic_<target>.csv (per asset and model) and prints class averages.
 """
 import argparse
@@ -35,6 +39,7 @@ from .metrics import diebold_mariano
 
 ALPHA = 0.01
 MIN_PAST = 250        # earlier test days needed before a VaR scale is used
+CLIP = np.log(100)    # forecasts are kept within 100x (variance; 10x volatility) of the realised range so far
 
 
 def _returns(target: str) -> pd.DataFrame:
@@ -43,6 +48,16 @@ def _returns(target: str) -> pd.DataFrame:
     f = f.rename_axis("date").reset_index().sort_values(["asset", "date"])
     f["r_next"] = f.groupby("asset")["ret"].shift(-1)
     return f[["asset", "date", "r_next"]]
+
+
+def _clip(g: pd.DataFrame) -> pd.Series:
+    """Per (model, asset): keep the log-variance forecast within CLIP of the lowest and highest
+    realised value seen BEFORE the forecast day (y_true of row t is known after day t+1, so
+    shift by one row). Only an exploding or collapsing forecast is touched, e.g. an unstable
+    GARCH fit; without it one such day can dominate the VaR results of a whole class."""
+    past = g["y_true"].shift(1)
+    lo, hi = past.expanding().min() - CLIP, past.expanding().max() + CLIP
+    return g["y_pred"].clip(lower=lo, upper=hi).fillna(g["y_pred"])
 
 
 def _var_scale(g: pd.DataFrame) -> pd.Series:
@@ -73,6 +88,9 @@ def evaluate(target: str, bias_correct: bool = True) -> pd.DataFrame:
     preds = preds[preds["h"] == 1].rename_axis("date").reset_index()
     d = preds.merge(_returns(target), on=["asset", "date"]).dropna(subset=["r_next", "y_pred"])
     d = d.sort_values(["model", "asset", "date"])
+    clipped = d.groupby(["model", "asset"], group_keys=False).apply(_clip)
+    d["clipped"] = (clipped != d["y_pred"]).astype(float)
+    d["y_pred"] = clipped
     d["sigma"] = np.exp(d["y_pred"] / 2)            # forecast of tomorrow's volatility
     d["z"] = d["r_next"] / d["sigma"]
 
@@ -92,7 +110,7 @@ def evaluate(target: str, bias_correct: bool = True) -> pd.DataFrame:
         monthly = pos.groupby(g["date"].dt.to_period("M")).std()
         days = 365 if ASSET_CLASS.get(asset) == "crypto" else 252
         gv = v[(v["asset"] == asset) & (v["model"] == model)]
-        rows.append({"asset": asset, "model": model, "days": len(g),
+        rows.append({"asset": asset, "model": model, "days": len(g), "clipped": int(g["clipped"].sum()),
                      "vol_of_vol": monthly.std() / monthly.mean(),
                      "sharpe": pos.mean() / pos.std() * np.sqrt(days),
                      "var_days": len(gv), "hit_rate": gv["hit"].mean(),
@@ -141,13 +159,17 @@ def main():
     models = _order(out)
     pd.set_option("display.width", 250)
 
-    def table(col, fmt="{:.3f}"):
-        t = out.assign(asset_class=out["asset_class"]).groupby(["asset_class", "model"])[col].mean().unstack()
-        t.loc["all"] = out.groupby("model")[col].mean()
+    def table(col, fmt="{:.3f}", how="mean"):
+        t = out.groupby(["asset_class", "model"])[col].agg(how).unstack()
+        t.loc["all"] = out.groupby("model")[col].agg(how)
         t = t.reindex([c for c in CLASS_ORDER if c in t.index])[models]
         return t.map(lambda x: fmt.format(x) if pd.notna(x) else "")
 
     print(f"\n=== economic value, target = {name}, h = 1 ===")
+    cl = out.groupby("model")["clipped"].sum().reindex(models)
+    print(f"\nForecast days clipped to the realised range so far (x{np.exp(CLIP/2):.0f} in volatility), "
+          f"out of {out.groupby('model')['days'].sum().max()}")
+    print(cl.to_frame("clipped").T.to_string())
     print("\nVolatility targeting: variation of the monthly risk, relative to HAR (mean over assets; below 1 = steadier)")
     print(table("vov_vs_har").to_string())
     print("\nVolatility targeting: Sharpe ratio (mean over assets)")
@@ -162,6 +184,8 @@ def main():
     t = t.reindex([x for x in CLASS_ORDER if x in t.index])[[m for m in models if m in t.columns]]
     print(f"\nVaR {ALPHA:.0%}: tick loss relative to HAR per class (below 1 = better quantile; DM test on daily class means)")
     print(t.to_string())
+    print(f"\nVaR {ALPHA:.0%}: tick loss relative to HAR per asset, MEDIAN over the class's assets (robust to single assets)")
+    print(table("tick_vs_har", how="median").to_string())
     print(f"\nWritten: economic_{name}.csv, economic_class_{name}.csv")
 
 
