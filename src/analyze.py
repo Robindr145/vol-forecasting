@@ -29,7 +29,10 @@ from .metrics import diebold_mariano, qlike_losses
 
 BENCHMARK = "har"
 MODEL_ORDER = ["naive", "garch", "garch_raw", "lasso", "ridge", "rf", "lgbm",
-               "ridge_pool", "lgbm_pool", "mlp", "lstm"]
+               "ridge_pool", "lgbm_pool", "mlp", "lstm", "combo"]
+# Forecast combination: the equal-weight mean of these log forecasts (a geometric mean
+# of the variance forecasts). Fixed weights: nothing is estimated, so nothing can leak.
+COMBO = ["har", "ridge_pool", "lstm"]
 POOLED_KINDS = ["ridge_pool", "lgbm_pool", "mlp", "lstm"]   # as in pooled.py
 ASSET_ORDER = [config.asset_name(t) for t in config.TRAD_TICKERS] + config.CRYPTO_SYMBOLS
 ASSET_CLASS = config.ASSET_CLASS
@@ -283,10 +286,27 @@ def load_predictions(name: str, bias_correct: bool = False) -> pd.DataFrame:
             parts.append(pd.read_parquet(p))
     if not parts:
         raise FileNotFoundError(f"no predictions for {name}")
-    preds = pd.concat(parts)
+    preds = add_combination(pd.concat(parts))
     if bias_correct:
         preds = apply_bias_correction(preds)
     return _common_rows(preds)
+
+
+def add_combination(preds: pd.DataFrame, members: list[str] = COMBO) -> pd.DataFrame:
+    """Add model "combo": per (asset, horizon, day) the mean of the members' log forecasts,
+    on the days that every member forecast. Nothing is added when a member is missing
+    (e.g. the robustness targets and ablations, which have no pooled models)."""
+    if not set(members) <= set(preds["model"]):
+        return preds
+    sub = preds[preds["model"].isin(members)].rename_axis("date").reset_index()
+    keys = ["asset", "h", "date"]
+    g = sub.groupby(keys)
+    combo = g.agg(y_pred=("y_pred", "mean"), y_true=("y_true", "first"), year=("year", "first"),
+                  n=("model", "nunique"))
+    combo = combo[combo["n"] == len(members)].drop(columns="n").reset_index()
+    combo["model"] = "combo"
+    combo = combo.set_index("date")
+    return pd.concat([preds, combo[[c for c in preds.columns if c in combo.columns]]])
 
 
 def _common_rows(preds: pd.DataFrame) -> pd.DataFrame:

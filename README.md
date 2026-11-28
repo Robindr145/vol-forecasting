@@ -21,12 +21,13 @@ python -m src.run_experiment    # 3. walk-forward for all models -> results/
 python -m src.analyze           # 4. every model vs HAR per asset, asset class, test year and volatility regime
 python -m src.analyze --compare parkinson_base parkinson   # run B vs run A, model by model (ablation)
 python -m src.analyze --bias-correct                       # the same after a fair scale correction (see below)
+python -m src.economic         # 5. economic value of the h=1 forecasts: volatility targeting and 1% VaR
 python -m pytest tests/         # smoke test on synthetic data (no download needed)
 ```
 
 Run a subset: `python -m src.run_experiment --models har lgbm --horizons 1`, or only some assets: `--classes bond fx`, `--assets SPY TLT`. On the HPC: `qsub -v TARGET=parkinson,CLASSES=equity:bond run_target.pbs`.
 The predictions are saved after every asset; `--resume` continues a stopped run (the HPC job script `run_target.pbs` always uses it).
-Pooled models (one model for all assets): `python -m src.run_experiment --models ridge_pool lgbm_pool mlp lstm --horizons 1` (not in the default list). They write `results/pooled/predictions_<target>_<model>_h<h>.parquet` and their chosen hyperparameters to `results/pooled/tuning_...json`; `analyze` picks them up automatically.
+Pooled models (one model for all assets): `python -m src.run_experiment --models ridge_pool lgbm_pool mlp lstm --horizons 1` (not in the default list). They write `results/pooled/predictions_<target>_<model>_h<h>.parquet` and their chosen hyperparameters to `results/pooled/tuning_...json`; `analyze` picks them up automatically. It also adds the forecast combination `combo`: the equal-weight mean of the log forecasts of HAR, pooled Ridge and the LSTM (no estimated weights).
 Redo part of a run after the features changed: `python -m src.run_experiment --forget --classes intl crypto` (or `--models lasso ridge`), then run again with `--resume`.
 HPC: `hpc/submit.sh <part> <target>` submits all jobs of one part (redo, pooled, mlp, lstm, ablation) as chains of 12-hour jobs; see `HPC_STAP10.md`.
 Ablation: `python -m src.run_experiment --drop longmem --tag base` runs the ML models without a feature group (groups in `src/features.py`) and writes `predictions_<target>_base.parquet`; HAR always keeps its three features. `python -m src.features --crypto-longmem` writes `features_<target>_cryptolm.parquet` (long memory also for crypto) for the crypto ablation.
