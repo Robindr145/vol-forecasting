@@ -13,6 +13,7 @@ Writes results/analysis_<target>.csv              (per asset: QLIKE, ratio to HA
        results/analysis_class_<target>.csv        (the same per asset class)
        results/analysis_year_<target>.csv         (per asset class and test year)
        results/analysis_regime_<target>.csv       (per asset class and calm/normal/turbulent days)
+       results/analysis_regime_past_<target>.csv  (the same, days labelled by past realised volatility)
        results/figures/qlike_vs_har_<target>.png  (heatmap, one panel per horizon)
        results/figures/ratio_by_year_<target>.png (ratio to HAR per test year)
        results/diagnostics_<target>.csv           (bias, calibration, R2, train vs test)
@@ -29,10 +30,16 @@ from .metrics import diebold_mariano, qlike_losses
 
 BENCHMARK = "har"
 MODEL_ORDER = ["naive", "garch", "garch_raw", "lasso", "ridge", "rf", "lgbm",
-               "ridge_pool", "lgbm_pool", "mlp", "lstm", "combo"]
+               "har_pool", "ridge_pool", "lgbm_pool", "mlp", "lstm", "combo", "combo_all"]
 # Forecast combination: the equal-weight mean of these log forecasts (a geometric mean
 # of the variance forecasts). Fixed weights: nothing is estimated, so nothing can leak.
+# "combo": HAR, the best linear and the best network; these members were picked after
+# seeing the results of the main run, so it is a summary, not a clean test.
 COMBO = ["har", "ridge_pool", "lstm"]
+# "combo_all": every model, by a rule fixed in advance (Timmermann 2006: equal weights
+# of all forecasts are hard to beat), except the no-change forecast and the uncalibrated
+# GARCH, which are reference points rather than forecasting models.
+COMBO_ALL_EXCLUDE = {"naive", "garch_raw", "combo", "har_pool"}
 POOLED_KINDS = ["ridge_pool", "lgbm_pool", "mlp", "lstm"]   # as in pooled.py
 ASSET_ORDER = [config.asset_name(t) for t in config.TRAD_TICKERS] + config.CRYPTO_SYMBOLS
 ASSET_CLASS = config.ASSET_CLASS
@@ -127,6 +134,29 @@ def add_regime(preds: pd.DataFrame, benchmark: str = BENCHMARK) -> pd.DataFrame:
                        index=pd.MultiIndex.from_arrays([har["asset"], har["h"], har.index]))
     keys = pd.MultiIndex.from_arrays([preds["asset"], preds["h"], preds.index])
     out = preds.assign(regime=lookup.reindex(keys).to_numpy())
+    out["regime"] = pd.Categorical(out["regime"], categories=REGIMES, ordered=True)
+    return out
+
+
+def add_regime_past(preds: pd.DataFrame, target: str) -> pd.DataFrame:
+    """Robustness check of add_regime: label the days by the asset's PAST realised volatility
+    (har_m: the mean variance of the last 22 days, known at the forecast), not by HAR's
+    forecast. A label built from the benchmark's own forecast picks, in "turbulent", the
+    days on which that forecast is high, and so also the days on which it is too high
+    (HAR's Mincer-Zarnowitz slope is below 1); every other model then looks better there.
+    The past realised volatility belongs to no model. Thirds per asset, over the test period."""
+    base = target.split("_bc")[0]
+    path = config.DATA_PROCESSED / f"features_{base}.parquet"
+    if not path.exists():
+        return None
+    f = pd.read_parquet(path, columns=["asset", "har_m"]).rename_axis("date").reset_index()
+    keys = pd.MultiIndex.from_arrays([preds["asset"], preds.index.rename("date")])
+    days = keys.unique().to_frame(index=False).merge(f, on=["asset", "date"], how="left")
+    days["label"] = days.groupby("asset")["har_m"].transform(
+        lambda s: pd.qcut(s, 3, labels=REGIMES).astype(str))
+    lookup = pd.Series(days["label"].to_numpy(), index=pd.MultiIndex.from_frame(days[["asset", "date"]]))
+    regime = lookup.reindex(keys).to_numpy()
+    out = preds.assign(regime=regime)
     out["regime"] = pd.Categorical(out["regime"], categories=REGIMES, ordered=True)
     return out
 
@@ -284,16 +314,25 @@ def load_predictions(name: str, bias_correct: bool = False) -> pd.DataFrame:
     for m in POOLED_KINDS:
         for p in sorted((config.RESULTS / "pooled").glob(f"predictions_{name}_{m}_h*.parquet")):
             parts.append(pd.read_parquet(p))
+    # pooled HAR (hpc/submit.sh harpool): the pooled Ridge on HAR's inputs only, shown as
+    # model "har_pool" next to the main run, so pooling (har -> har_pool) and the extra
+    # inputs (har_pool -> ridge_pool) can be read off one table
+    for p in sorted((config.RESULTS / "pooled").glob(f"predictions_{name}_harpool_ridge_pool_h*.parquet")):
+        parts.append(pd.read_parquet(p).assign(model="har_pool"))
     if not parts:
         raise FileNotFoundError(f"no predictions for {name}")
-    preds = add_combination(pd.concat(parts))
+    preds = pd.concat(parts)
+    preds = add_combination(preds)
+    members = sorted(set(preds["model"]) - COMBO_ALL_EXCLUDE)
+    if len(members) > 1:
+        preds = add_combination(preds, members, name="combo_all")
     if bias_correct:
         preds = apply_bias_correction(preds)
     return _common_rows(preds)
 
 
-def add_combination(preds: pd.DataFrame, members: list[str] = COMBO) -> pd.DataFrame:
-    """Add model "combo": per (asset, horizon, day) the mean of the members' log forecasts,
+def add_combination(preds: pd.DataFrame, members: list[str] = COMBO, name: str = "combo") -> pd.DataFrame:
+    """Add model `name`: per (asset, horizon, day) the mean of the members' log forecasts,
     on the days that every member forecast. Nothing is added when a member is missing
     (e.g. the robustness targets and ablations, which have no pooled models)."""
     if not set(members) <= set(preds["model"]):
@@ -304,7 +343,7 @@ def add_combination(preds: pd.DataFrame, members: list[str] = COMBO) -> pd.DataF
     combo = g.agg(y_pred=("y_pred", "mean"), y_true=("y_true", "first"), year=("year", "first"),
                   n=("model", "nunique"))
     combo = combo[combo["n"] == len(members)].drop(columns="n").reset_index()
-    combo["model"] = "combo"
+    combo["model"] = name
     combo = combo.set_index("date")
     return pd.concat([preds, combo[[c for c in preds.columns if c in combo.columns]]])
 
@@ -460,6 +499,10 @@ def analyze(target: str, bias_correct: bool = False) -> None:
     res_regime = compare_classes(add_regime(preds), by="regime")
     res_year.to_csv(config.RESULTS / f"analysis_year_{target}.csv", index=False)
     res_regime.to_csv(config.RESULTS / f"analysis_regime_{target}.csv", index=False)
+    regime_past = add_regime_past(preds, target)
+    if regime_past is not None:
+        res_regime_past = compare_classes(regime_past, by="regime")
+        res_regime_past.to_csv(config.RESULTS / f"analysis_regime_past_{target}.csv", index=False)
     by_year_figure(res_year, fig_dir / f"ratio_by_year_{target}.png",
                    f"QLIKE relative to HAR per test year (below 1 = better), target = {target}{title_note}")
 
@@ -469,6 +512,15 @@ def analyze(target: str, bias_correct: bool = False) -> None:
         sub = sub.assign(row=sub["asset_class"].astype(str) + " / " + sub["regime"].astype(str))
         order = [f"{c} / {r}" for c in CLASS_ORDER for r in REGIMES]
         print(f"\nh = {h}\n{_table(sub, 'row', order).to_string()}")
+
+    if regime_past is not None:
+        print(f"\n--- per volatility regime from the PAST realised volatility (har_m; no model), "
+              f"per asset class: robustness check of the table above ---")
+        for h in sorted(res_regime_past["h"].unique()):
+            sub = res_regime_past[res_regime_past["h"] == h]
+            sub = sub.assign(row=sub["asset_class"].astype(str) + " / " + sub["regime"].astype(str))
+            order = [f"{c} / {r}" for c in CLASS_ORDER for r in REGIMES]
+            print(f"\nh = {h}\n{_table(sub, 'row', order).to_string()}")
 
     shown = [m for m in ["lgbm", "ridge", "lstm"] if m in set(res_year["model"])]
     print(f"\n--- per test year, per asset class: {' | '.join(shown)} ---")
@@ -495,7 +547,7 @@ def analyze(target: str, bias_correct: bool = False) -> None:
         print(table.reindex([c for c in CLASS_ORDER if c in table.index]).fillna("").to_string())
 
     print(f"\nWritten: analysis_{target}.csv, analysis_class_{target}.csv, "
-          f"analysis_year_{target}.csv, analysis_regime_{target}.csv,\n"
+          f"analysis_year_{target}.csv, analysis_regime[_past]_{target}.csv,\n"
           f"         diagnostics_{target}.csv, mcs_{target}.csv,\n"
           f"         figures/qlike_vs_har_{target}.png, figures/ratio_by_year_{target}.png")
 
@@ -508,8 +560,9 @@ def compare_runs(name_a: str, name_b: str, bias_correct: bool = False) -> pd.Dat
     a DM test on the daily losses averaged over the assets of the class.
     Writes results/compare_<A>_vs_<B>.csv.
     """
-    a = load_predictions(name_a, bias_correct)
-    b = load_predictions(name_b, bias_correct)
+    # combinations are left out: their members differ between runs (e.g. no HAR in an ablation)
+    a, b = (x[~x["model"].str.startswith("combo")]
+            for x in (load_predictions(name_a, bias_correct), load_predictions(name_b, bias_correct)))
     if bias_correct:
         name_a, name_b = name_a + "_bc", name_b + "_bc"
     keys = ["asset", "h", "model"]

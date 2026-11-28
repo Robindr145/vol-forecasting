@@ -12,6 +12,10 @@
 #                                          for pooled Ridge/LightGBM and the MLP (h=1) CPU
 #   hpc/submit.sh wide     <target>       Random Forest and LightGBM per asset on
 #                                          their wider grids (run <target>_wide)  CPU
+#   hpc/submit.sh harpool  <target>       pooled HAR: the pooled Ridge on the HAR inputs
+#                                          only (run <target>_harpool)            CPU
+#   hpc/submit.sh robust_pooled <target>  the four pooled models on a robustness target,
+#                                          with the hyperparameters of garman_klass   CPU + GPU
 #
 # Every run is a chain of jobs of 12 h: the next one starts when the previous one
 # ends and continues where it stopped (--resume); a job with nothing left to do
@@ -110,7 +114,36 @@ case $part in
       n=3; [ $c = stock ] && n=4
       chain "wide_${c}_$1" $n "$CPU" "--target:$1:--models:rf:lgbm:--wide-grid:--classes:$c:--tag:wide-$c"
     done ;;
+  harpool)
+    module swap cluster/skiddo
+    # pooled HAR = the pooled Ridge with every feature group left out except HAR's three
+    # (the asset class stays as an input). Splits the gain of the pooled models into
+    # pooling (HAR -> pooled HAR) and the extra inputs (pooled HAR -> ridge_pool).
+    chain "harpool_$1" 1 "$CPU" \
+          "--target:$1:--models:ridge_pool:--drop:asym:volume:overnight:orderflow:vix:ivol:calendar:longmem:estimators:rv:spillover:--tag:harpool$(classes $1)" ;;
+  robust_pooled)
+    # Do the pooled models also win on another target? Their hyperparameters are taken
+    # over from garman_klass (copied tuning files: no new search, only early stopping and
+    # the refit per year), so this costs a fraction of the main run and tests the same models.
+    for m in ridge_pool lgbm_pool mlp lstm; do
+      for h in 1 5 22; do
+        src=results/pooled/tuning_garman_klass_${m}_h$h.json
+        dst=results/pooled/tuning_$1_${m}_h$h.json
+        [ -e "$dst" ] || cp "$src" "$dst"
+      done
+    done
+    module swap cluster/skiddo
+    for m in ridge_pool lgbm_pool mlp; do
+      for h in 1 5 22; do
+        chain "rp_${m}_$1_$h" 2 "$CPU" "--target:$1:--models:$m:--horizons:$h$(classes $1)"
+      done
+    done
+    module swap cluster/accelgor
+    VENV=${VENV:-$VSC_SCRATCH/venv_accelgor}
+    for h in 1 5 22; do
+      chain "rp_lstm_$1_$h" 2 "$GPU" "--target:$1:--models:lstm:--horizons:$h$(classes $1)"
+    done ;;
   *)
-    sed -n '2,22p' "$0"; exit 1 ;;
+    sed -n '2,26p' "$0"; exit 1 ;;
 esac
 squeue --me

@@ -26,7 +26,11 @@ def qlike(y_true_log, y_pred_log) -> float:
 def diebold_mariano(loss_a, loss_b, h: int = 1):
     """DM test on loss differential d = loss_a - loss_b.
 
-    Uses a Newey-West variance with h-1 lags (overlapping h-day targets).
+    Uses a Newey-West variance with L = max(h - 1, floor(4 (n/100)^(2/9))) lags:
+    at least h - 1 for the overlapping h-day targets, and at least the usual
+    automatic bandwidth (Newey & West 1994), because daily loss differences are
+    autocorrelated through volatility clustering even when h = 1 (with only
+    h - 1 = 0 lags the variance would be too small and the test too often significant).
     Negative statistic -> model A has lower loss. Returns (stat, p-value).
     """
     d = np.asarray(loss_a) - np.asarray(loss_b)
@@ -34,8 +38,9 @@ def diebold_mariano(loss_a, loss_b, h: int = 1):
     n = len(d)
     dc = d - d.mean()
     var = np.mean(dc**2)
-    for lag in range(1, h):
-        w = 1 - lag / h
+    lags = max(h - 1, int(4 * (n / 100) ** (2 / 9)))
+    for lag in range(1, min(lags, n - 1) + 1):
+        w = 1 - lag / (lags + 1)          # Bartlett weights
         var += 2 * w * np.mean(dc[lag:] * dc[:-lag])
     stat = d.mean() / np.sqrt(var / n)
     p = 2 * (1 - stats.norm.cdf(abs(stat)))
