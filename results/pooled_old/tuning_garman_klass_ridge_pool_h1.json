@@ -1,0 +1,38 @@
+{
+ "ridge_pool|h=1|2008": {
+  "params": {
+   "alpha": 100000.0
+  },
+  "val_qlike": 0.5682890811919427
+ },
+ "ridge_pool|h=1|2011": {
+  "params": {
+   "alpha": 3162.2776601683795
+  },
+  "val_qlike": 0.39950947056007
+ },
+ "ridge_pool|h=1|2014": {
+  "params": {
+   "alpha": 100000.0
+  },
+  "val_qlike": 0.3190421761979543
+ },
+ "ridge_pool|h=1|2017": {
+  "params": {
+   "alpha": 100000.0
+  },
+  "val_qlike": 0.39352462871854593
+ },
+ "ridge_pool|h=1|2020": {
+  "params": {
+   "alpha": 100000.0
+  },
+  "val_qlike": 0.3831661740376127
+ },
+ "ridge_pool|h=1|2023": {
+  "params": {
+   "alpha": 31622.776601683792
+  },
+  "val_qlike": 0.3943974125863853
+ }
+}

@@ -1,0 +1,110 @@
+{
+ "lstm|h=5|2008": {
+  "params": {
+   "lr": 0.000479008063980711,
+   "weight_decay": 4.410431493419295e-05,
+   "dropout": 0.33748307078577844,
+   "batch": 256,
+   "loss": "qlike",
+   "asset_emb": 0,
+   "balance": false,
+   "layers": 1,
+   "hidden": 32,
+   "seq_len": 22
+  },
+  "search": "30 trials in 100s",
+  "val_qlike": 0.25166746973991394,
+  "epochs": 7,
+  "nets": 5
+ },
+ "lstm|h=5|2011": {
+  "params": {
+   "lr": 0.0021722566115424183,
+   "weight_decay": 0.02330356530005906,
+   "dropout": 0.3330624803030412,
+   "batch": 256,
+   "loss": "qlike",
+   "asset_emb": 4,
+   "balance": false,
+   "layers": 2,
+   "hidden": 16,
+   "seq_len": 22
+  },
+  "search": "30 trials in 117s",
+  "val_qlike": 0.21392765641212463,
+  "epochs": 2,
+  "nets": 5
+ },
+ "lstm|h=5|2014": {
+  "params": {
+   "lr": 0.0001319429430408107,
+   "weight_decay": 0.00887660933560353,
+   "dropout": 0.05712147024690619,
+   "batch": 256,
+   "loss": "mse",
+   "asset_emb": 4,
+   "balance": true,
+   "layers": 2,
+   "hidden": 128,
+   "seq_len": 22
+  },
+  "search": "30 trials in 278s",
+  "val_qlike": 0.12781867384910583,
+  "epochs": 28,
+  "nets": 5
+ },
+ "lstm|h=5|2017": {
+  "params": {
+   "lr": 0.0008976944936498835,
+   "weight_decay": 0.06402766013747849,
+   "dropout": 0.08027050065819932,
+   "batch": 256,
+   "loss": "qlike",
+   "asset_emb": 4,
+   "balance": false,
+   "layers": 2,
+   "hidden": 32,
+   "seq_len": 22
+  },
+  "search": "30 trials in 139s",
+  "val_qlike": 0.23547138273715973,
+  "epochs": 41,
+  "nets": 5
+ },
+ "lstm|h=5|2020": {
+  "params": {
+   "lr": 0.001998871665392789,
+   "weight_decay": 0.03838861326928532,
+   "dropout": 0.28178311445722437,
+   "batch": 256,
+   "loss": "qlike",
+   "asset_emb": 4,
+   "balance": false,
+   "layers": 1,
+   "hidden": 32,
+   "seq_len": 132
+  },
+  "search": "30 trials in 113s",
+  "val_qlike": 0.20839311182498932,
+  "epochs": 50,
+  "nets": 5
+ },
+ "lstm|h=5|2023": {
+  "params": {
+   "lr": 0.0003549568825754637,
+   "weight_decay": 0.001417951354179467,
+   "dropout": 0.16875178380236694,
+   "batch": 1024,
+   "loss": "qlike",
+   "asset_emb": 4,
+   "balance": false,
+   "layers": 1,
+   "hidden": 128,
+   "seq_len": 66
+  },
+  "search": "30 trials in 382s",
+  "val_qlike": 0.18248240649700165,
+  "epochs": 33,
+  "nets": 5
+ }
+}
