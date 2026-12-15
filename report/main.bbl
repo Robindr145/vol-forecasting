@@ -1,0 +1,196 @@
+\begin{thebibliography}{31}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Akiba et~al.(2019)Akiba, Sano, Yanase, Ohta, and Koyama]{akiba2019}
+Takuya Akiba, Shotaro Sano, Toshihiko Yanase, Takeru Ohta, and Masanori Koyama.
+\newblock Optuna: A next-generation hyperparameter optimization framework.
+\newblock In \emph{Proceedings of the 25th ACM SIGKDD International Conference
+  on Knowledge Discovery \& Data Mining}, pages 2623--2631, 2019.
+
+\bibitem[Andersen et~al.(2003)Andersen, Bollerslev, Diebold, and
+  Labys]{andersen2003}
+Torben~G. Andersen, Tim Bollerslev, Francis~X. Diebold, and Paul Labys.
+\newblock Modeling and forecasting realized volatility.
+\newblock \emph{Econometrica}, 71\penalty0 (2):\penalty0 579--625, 2003.
+
+\bibitem[Bergstra et~al.(2011)Bergstra, Bardenet, Bengio, and
+  K{\'e}gl]{bergstra2011}
+James Bergstra, R{\'e}mi Bardenet, Yoshua Bengio, and Bal{\'a}zs K{\'e}gl.
+\newblock Algorithms for hyper-parameter optimization.
+\newblock In \emph{Advances in Neural Information Processing Systems 24}, pages
+  2546--2554, 2011.
+
+\bibitem[Black(1976)]{black1976}
+Fischer Black.
+\newblock Studies of stock price volatility changes.
+\newblock In \emph{Proceedings of the 1976 Meetings of the Business and
+  Economic Statistics Section}, pages 177--181. American Statistical
+  Association, 1976.
+
+\bibitem[Bollerslev(1986)]{bollerslev1986}
+Tim Bollerslev.
+\newblock Generalized autoregressive conditional heteroskedasticity.
+\newblock \emph{Journal of Econometrics}, 31\penalty0 (3):\penalty0 307--327,
+  1986.
+
+\bibitem[Bollerslev et~al.(2018)Bollerslev, Hood, Huss, and
+  Pedersen]{bollerslev2018}
+Tim Bollerslev, Benjamin Hood, John Huss, and Lasse~Heje Pedersen.
+\newblock Risk everywhere: Modeling and managing volatility.
+\newblock \emph{Review of Financial Studies}, 31\penalty0 (7):\penalty0
+  2729--2773, 2018.
+
+\bibitem[Breiman(2001)]{breiman2001}
+Leo Breiman.
+\newblock Random forests.
+\newblock \emph{Machine Learning}, 45\penalty0 (1):\penalty0 5--32, 2001.
+
+\bibitem[Bucci(2020)]{bucci2020}
+Andrea Bucci.
+\newblock Realized volatility forecasting with neural networks.
+\newblock \emph{Journal of Financial Econometrics}, 18\penalty0 (3):\penalty0
+  502--531, 2020.
+
+\bibitem[Christensen et~al.(2023)Christensen, Siggaard, and
+  Veliyev]{christensen2023}
+Kim Christensen, Mathias Siggaard, and Bezirgen Veliyev.
+\newblock A machine learning approach to volatility forecasting.
+\newblock \emph{Journal of Financial Econometrics}, 21\penalty0 (5):\penalty0
+  1680--1727, 2023.
+
+\bibitem[Corsi(2009)]{corsi2009}
+Fulvio Corsi.
+\newblock A simple approximate long-memory model of realized volatility.
+\newblock \emph{Journal of Financial Econometrics}, 7\penalty0 (2):\penalty0
+  174--196, 2009.
+
+\bibitem[Diebold and Mariano(1995)]{diebold1995}
+Francis~X. Diebold and Roberto~S. Mariano.
+\newblock Comparing predictive accuracy.
+\newblock \emph{Journal of Business \& Economic Statistics}, 13\penalty0
+  (3):\penalty0 253--263, 1995.
+
+\bibitem[Fleming et~al.(2001)Fleming, Kirby, and Ostdiek]{fleming2001}
+Jeff Fleming, Chris Kirby, and Barbara Ostdiek.
+\newblock The economic value of volatility timing.
+\newblock \emph{Journal of Finance}, 56\penalty0 (1):\penalty0 329--352, 2001.
+
+\bibitem[Garman and Klass(1980)]{garman1980}
+Mark~B. Garman and Michael~J. Klass.
+\newblock On the estimation of security price volatilities from historical
+  data.
+\newblock \emph{Journal of Business}, 53\penalty0 (1):\penalty0 67--78, 1980.
+
+\bibitem[Giacomini and Komunjer(2005)]{giacomini2005}
+Raffaella Giacomini and Ivana Komunjer.
+\newblock Evaluation and combination of conditional quantile forecasts.
+\newblock \emph{Journal of Business \& Economic Statistics}, 23\penalty0
+  (4):\penalty0 416--431, 2005.
+
+\bibitem[Hansen and Lunde(2005)]{hansen2005}
+Peter~R. Hansen and Asger Lunde.
+\newblock A forecast comparison of volatility models: Does anything beat a
+  {GARCH(1,1)}?
+\newblock \emph{Journal of Applied Econometrics}, 20\penalty0 (7):\penalty0
+  873--889, 2005.
+
+\bibitem[Hansen et~al.(2011)Hansen, Lunde, and Nason]{hansen2011}
+Peter~R. Hansen, Asger Lunde, and James~M. Nason.
+\newblock The model confidence set.
+\newblock \emph{Econometrica}, 79\penalty0 (2):\penalty0 453--497, 2011.
+
+\bibitem[Hochreiter and Schmidhuber(1997)]{hochreiter1997}
+Sepp Hochreiter and J{\"u}rgen Schmidhuber.
+\newblock Long short-term memory.
+\newblock \emph{Neural Computation}, 9\penalty0 (8):\penalty0 1735--1780, 1997.
+
+\bibitem[Hoerl and Kennard(1970)]{hoerl1970}
+Arthur~E. Hoerl and Robert~W. Kennard.
+\newblock Ridge regression: Biased estimation for nonorthogonal problems.
+\newblock \emph{Technometrics}, 12\penalty0 (1):\penalty0 55--67, 1970.
+
+\bibitem[Ke et~al.(2017)Ke, Meng, Finley, Wang, Chen, Ma, Ye, and Liu]{ke2017}
+Guolin Ke, Qi~Meng, Thomas Finley, Taifeng Wang, Wei Chen, Weidong Ma, Qiwei
+  Ye, and Tie-Yan Liu.
+\newblock {LightGBM}: A highly efficient gradient boosting decision tree.
+\newblock In \emph{Advances in Neural Information Processing Systems 30}, pages
+  3146--3154, 2017.
+
+\bibitem[Kupiec(1995)]{kupiec1995}
+Paul~H. Kupiec.
+\newblock Techniques for verifying the accuracy of risk measurement models.
+\newblock \emph{Journal of Derivatives}, 3\penalty0 (2):\penalty0 73--84, 1995.
+
+\bibitem[Loshchilov and Hutter(2019)]{loshchilov2019}
+Ilya Loshchilov and Frank Hutter.
+\newblock Decoupled weight decay regularization.
+\newblock In \emph{International Conference on Learning Representations}, 2019.
+
+\bibitem[Mincer and Zarnowitz(1969)]{mincer1969}
+Jacob~A. Mincer and Victor Zarnowitz.
+\newblock The evaluation of economic forecasts.
+\newblock In Jacob~A. Mincer, editor, \emph{Economic Forecasts and
+  Expectations: Analysis of Forecasting Behavior and Performance}, pages 3--46.
+  NBER, 1969.
+
+\bibitem[Moreira and Muir(2017)]{moreira2017}
+Alan Moreira and Tyler Muir.
+\newblock Volatility-managed portfolios.
+\newblock \emph{Journal of Finance}, 72\penalty0 (4):\penalty0 1611--1644,
+  2017.
+
+\bibitem[Newey and West(1994)]{newey1994}
+Whitney~K. Newey and Kenneth~D. West.
+\newblock Automatic lag selection in covariance matrix estimation.
+\newblock \emph{Review of Economic Studies}, 61\penalty0 (4):\penalty0
+  631--653, 1994.
+
+\bibitem[Parkinson(1980)]{parkinson1980}
+Michael Parkinson.
+\newblock The extreme value method for estimating the variance of the rate of
+  return.
+\newblock \emph{Journal of Business}, 53\penalty0 (1):\penalty0 61--65, 1980.
+
+\bibitem[Patton(2011)]{patton2011}
+Andrew~J. Patton.
+\newblock Volatility forecast comparison using imperfect volatility proxies.
+\newblock \emph{Journal of Econometrics}, 160\penalty0 (1):\penalty0 246--256,
+  2011.
+
+\bibitem[Rogers and Satchell(1991)]{rogers1991}
+L.~C.~G. Rogers and S.~E. Satchell.
+\newblock Estimating variance from high, low and closing prices.
+\newblock \emph{Annals of Applied Probability}, 1\penalty0 (4):\penalty0
+  504--512, 1991.
+
+\bibitem[Tibshirani(1996)]{tibshirani1996}
+Robert Tibshirani.
+\newblock Regression shrinkage and selection via the lasso.
+\newblock \emph{Journal of the Royal Statistical Society: Series B},
+  58\penalty0 (1):\penalty0 267--288, 1996.
+
+\bibitem[Timmermann(2006)]{timmermann2006}
+Allan Timmermann.
+\newblock Forecast combinations.
+\newblock In Graham Elliott, Clive W.~J. Granger, and Allan Timmermann,
+  editors, \emph{Handbook of Economic Forecasting}, volume~1, pages 135--196.
+  Elsevier, 2006.
+
+\bibitem[Yang and Zhang(2000)]{yang2000}
+Dennis Yang and Qiang Zhang.
+\newblock Drift-independent volatility estimation based on high, low, open, and
+  close prices.
+\newblock \emph{Journal of Business}, 73\penalty0 (3):\penalty0 477--491, 2000.
+
+\bibitem[Zhang et~al.(2024)Zhang, Zhang, Cucuringu, and Qian]{zhang2024}
+Chao Zhang, Yihuang Zhang, Mihai Cucuringu, and Zhongmin Qian.
+\newblock Volatility forecasting with machine learning and intraday
+  commonality.
+\newblock \emph{Journal of Financial Econometrics}, 22\penalty0 (2):\penalty0
+  492--530, 2024.
+
+\end{thebibliography}

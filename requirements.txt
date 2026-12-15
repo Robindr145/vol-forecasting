@@ -9,6 +9,5 @@ statsmodels>=0.14
 yfinance>=0.2.40
 requests>=2.31
 matplotlib>=3.8
-shap>=0.45
 pytest>=8
 # neural networks: see requirements-nn.txt
