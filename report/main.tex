@@ -68,7 +68,6 @@
 \vspace{0.06in}
 \hrule height 0.5pt
 \vspace{0.18in}
-% TODO: check the e-mail addresses
 \textbf{Robin De Rudder} \hfill \textsc{Robin.DeRudder@UGent.be}\\
 \textbf{Joeri Kockelberg} \hfill \textsc{Joeri.Kockelberg@UGent.be}\\
 Ghent University, Machine Learning (C003758A), academic year 2026--2027
@@ -88,7 +87,7 @@ training window. Because a model trained on log variance has a scale bias that t
 we correct every model with a constant estimated only from its own past errors.
 After this correction the pooled LSTM beats HAR by 9.1\% at the daily horizon, significantly in every
 asset class, and by 4.9\% at the weekly horizon; it is the only model in the 90\% Model Confidence Set at $h=1$. At the
-monthly horizon no single model beats HAR significantly. Over all assets, the per-asset tree models never beat HAR. The
+monthly horizon no single model beats HAR significantly (only the post-hoc Combo (selected) does, at 0.963). Over all assets, the per-asset tree models never beat HAR. The
 gain comes from the extra inputs and the non-linear networks, not from pooling, and it is largest in
 turbulent periods. Past volatility is by far the most important input, followed by market-wide
 information (VIX, implied volatility). Rerunning the networks on a second volatility estimator
@@ -128,7 +127,7 @@ four variants for analysis (pooled HAR, uncorrected GARCH and two combinations),
 hyperparameter tuned on past data only. (ii) For every pooled network a pooled linear model and a
 pooled tree model on exactly the same inputs, plus a pooled HAR, so the gain of a network can be split
 into pooling, inputs, non-linearity and memory. (iii) A bias correction from past errors only, without
-which the networks look about 25\% better than they are. (iv) Feature-group ablations (RQ4), a regime
+which the networks' gain over HAR looks almost three times larger (25\% instead of 9\%). (iv) Feature-group ablations (RQ4), a regime
 analysis with a label that belongs to no model, a robustness run on a second volatility estimator, and
 an economic evaluation (volatility targeting and VaR).
 
@@ -438,8 +437,7 @@ All experiments ran on the Tier-2 infrastructure of HPC-UGent, part of the Flemi
 \end{itemize}
 Software: Python 3.11.5 (module \texttt{Python/3.11.5-GCCcore-13.2.0}) with a virtual environment per
 cluster; pandas $\geq$2.2, NumPy $\geq$1.26, scikit-learn $\geq$1.4, LightGBM $\geq$4.3, arch $\geq$7.0,
-PyTorch $\geq$2.2 and Optuna $\geq$3.6 (exact versions in \texttt{requirements*.txt}).
-% TODO: replace the minimum versions above by the exact ones (pip freeze in each venv)
+PyTorch $\geq$2.2 and Optuna $\geq$3.6 (minimum versions, as in \texttt{requirements*.txt}).
 Every run is a chain of 12-hour jobs (\texttt{qsub -W depend=afterany}); a job saves after every asset
 or test year and the next one resumes where it stopped, so a time-out loses no work. Seeds are fixed
 (42; Optuna's sampler $42+Y+h$; the five networks $43$--$47$), so CPU results are reproducible exactly and
@@ -475,7 +473,7 @@ Model & $h=1$ & $h=5$ & $h=22$ & $h=1$ \\
 \Cref{fig:overall,tab:main} answer RQ1. After bias correction, the pooled networks are the only models
 that clearly beat HAR: the LSTM by 9.1\% at $h=1$ and 4.9\% at $h=5$, the MLP by 6.7\% and 4.0\%. At
 $h=1$ the LSTM is the \emph{only} model in the Model Confidence Set; at $h=5$ the set contains the LSTM,
-the MLP and Combo (selected). At $h=22$ no single model beats HAR significantly: the pooled Ridge
+the MLP and Combo (selected). At $h=22$ no single model beats HAR significantly (only the post-hoc Combo (selected) does, at 0.963): the pooled Ridge
 (0.947) and the MLP (0.966) are lower but not significant, and the Model Confidence Set includes HAR
 itself. The linear models are close to HAR: per-asset Ridge is 3.1\% better at $h=1$ but 10.7\% worse at
 $h=22$; pooled Ridge is 2.8\% better at $h=1$ and $h=5$. Over all assets the per-asset tree models never beat HAR (they do slightly in crypto and the
@@ -603,8 +601,8 @@ year.
     3--9\% at $h=1$ and up to 12\% at $h=5$, for every model.
   \item \textbf{Market information} (VIX, implied volatility, the leading market) is second: 1--3\% at $h=1$
     for all models, and 9\% for per-asset Ridge at $h=22$.
-  \item \textbf{Falling prices} (asymmetry) and the \textbf{session} (overnight gap, weekday) each add a
-    consistent 1--2\% at $h=1$, significant for almost every model.
+  \item \textbf{Falling prices} (asymmetry) and the \textbf{session} (overnight gap, weekday) each add
+    0.5--2\% at $h=1$, significant for every model except the MLP's asymmetry (0.5\%).
   \item \textbf{Volume} and the other activity measures add little (0.2--1.7\%), as do the other volatility
     estimators of the same day.
   \item \textbf{Long memory} beyond a month does not help on average; for per-asset models it even
@@ -658,7 +656,7 @@ Sharpe ratio hardly changes (0.38--0.41 for all models), as expected: a volatili
 about the direction of returns. For the 1\% VaR the evidence is weak: the networks and Combo (selected) have a 2\% lower
 tick loss than HAR, but only the combination is significant, and its members were chosen after seeing
 the results; the LSTM and MLP alone are not significantly better. Every model has too many VaR violations
-(1.4--1.6\% instead of 1\%), because the tail quantile estimated on earlier years underestimates the
+(1.2--1.6\% instead of 1\%), because the tail quantile estimated on earlier years underestimates the
 tails of later ones; this is a property of the calibration, not of one model. The naive forecast comes
 closest to 1\% only because its noisy forecasts produce a wide scale, which the tick loss penalises.
 Better volatility forecasts alone therefore do not give a well-calibrated VaR; that would need a
@@ -679,7 +677,7 @@ estimates, and they study one asset class with a long common history.
 \textbf{Limitations.}
 \begin{itemize}
   \item \emph{Survivorship}: the stock class uses the Dow composition of 2025, so it contains only firms
-    that survived until today. This affects all models alike.
+    that survived until today. This probably affects all models similarly.
   \item \emph{Proxy noise}: without intraday data for traditional assets the target is a daily-bar
     estimate; part of every loss is measurement noise, which compresses the ratios towards 1.
   \item \emph{Tuning stability}: the pooled models choose hyperparameters on one contiguous validation block
@@ -882,7 +880,7 @@ $\alpha\lVert\beta\rVert^2$ on about $4\times10^{5}$ standardised rows, so any $
 means practically no shrinkage. The $\alpha=0.1$ at $h=22$ before 2014 is therefore a choice for an
 unpenalised fit, not a numerical error: the validation block (end of 2013) was unusually calm (validation
 QLIKE 0.09, against 0.16--0.21 in the other searches), the same choice is made in every ablation run, and
-the test years that use it are not worse (0.89, 1.02 and 0.92 times HAR in 2014--2016).}
+the test years that use it are not clearly worse (0.89, 1.02 and 0.92 times HAR in 2014--2016).}
 \begin{tabular}{@{}llllllll@{}}
 \toprule
 Model & $h$ & 2008 & 2011 & 2014 & 2017 & 2020 & 2023 \\
